@@ -302,6 +302,17 @@ describe('全ルートの認証とテナント分離', () => {
     },
   );
 
+  // どちらでログインしても同じ行を返す絞り込みの誤りは、片方のテナントで失敗する
+  it('requireTenant はログインしたユーザーのテナントを選ぶ', async () => {
+    for (const s of [a, b]) {
+      loginAs(s);
+      const res = await send('GET', '/api/v1/line-channels');
+      expect(res.status).toBe(200);
+      const rows = (await res.json()) as { tenantId: string }[];
+      expect(rows.map((r) => r.tenantId)).toEqual([s.tenantId]);
+    }
+  });
+
   it.each(PROTECTED)('%s は未認証を 401 で拒否する', async (route) => {
     session.user = null;
     const [method, path] = route.split(' ') as [string, string];
