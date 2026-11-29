@@ -32,4 +32,4 @@ permissions:
 
 jobs:
   lychee:
-    uses: genzouw/ci-workflows/.github/workflows/lychee.yml@047d8ebfe8b5a82731547efd5577596054605796 # v1.5.77
+    uses: genzouw/ci-workflows/.github/workflows/lychee.yml@cc3e69e30e1b15ebea8c7ef38f70cbf9c90b9c91 # v1.5.81
