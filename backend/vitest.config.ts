@@ -26,13 +26,13 @@ export default defineConfig({
         '**/*.config.*',
         '**/*.test.ts',
       ],
-      // 実測 (stmts 71.05 / branches 65.91 / funcs 69.03 / lines 72.98) を下回る値。
+      // 実測 (stmts 77.53 / branches 67.79 / funcs 72.25 / lines 79.64) を下回る値。
       // 原則として下げず、テスト追加に合わせて引き上げる。下げるときは理由を PR に書く。
       thresholds: {
-        lines: 71,
-        functions: 65,
-        branches: 64,
-        statements: 69,
+        lines: 77,
+        functions: 68,
+        branches: 66,
+        statements: 75,
       },
     },
   },
