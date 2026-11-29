@@ -17,6 +17,8 @@ export default defineConfig({
     coverage: {
       provider: 'istanbul',
       reporter: [['text', { maxCols: 150 }], 'json-summary'],
+      // include を明示し、テストから import されないファイルも分母に含める。
+      include: ['src/**/*.ts'],
       exclude: [
         'node_modules/**',
         'dist/**',
@@ -24,11 +26,13 @@ export default defineConfig({
         '**/*.config.*',
         '**/*.test.ts',
       ],
+      // 実測 (stmts 71.05 / branches 65.91 / funcs 69.03 / lines 72.98) を下回る値。
+      // 原則として下げず、テスト追加に合わせて引き上げる。下げるときは理由を PR に書く。
       thresholds: {
-        lines: 70,
-        functions: 55,
-        branches: 60,
-        statements: 70,
+        lines: 71,
+        functions: 65,
+        branches: 64,
+        statements: 69,
       },
     },
   },
