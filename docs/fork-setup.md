@@ -244,7 +244,7 @@ bunx cdktf deploy
 
 1. main ブランチへ push (CI 経由)
 2. `.github/workflows/ci.yml` が成功
-3. `.github/workflows/deploy.yml` が `workflow_run` で起動
+3. `.github/workflows/deploy.yml` が `workflow_run` で起動。CI が `push` で成功し、そのコミットが `main` の最新と一致するときだけデプロイする（一致しなければスキップする）。実行中のデプロイは取り消さず、次のデプロイは終了を待つ
 4. 各 deploy ジョブの先頭で preflight validation 実行 (Variables 未設定で fail fast)
 5. backend → backup → frontend の順でデプロイ
 6. smoke-test ジョブが本番の `/health`・CORS preflight・CSP の `connect-src` を検査（失敗しても本番は元に戻らない）。同じ検査は `production-smoke.yml` が 3 時間おきにも実行する
