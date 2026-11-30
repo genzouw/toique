@@ -243,7 +243,7 @@ bunx cdktf deploy
 ## 9. デプロイの流れ
 
 1. main ブランチへ push (CI 経由)
-2. `.github/workflows/ci.yml` が成功
+2. `.github/workflows/ci.yml` が成功（`main` への push では、変更したパスに関係なく backend / frontend / E2E / マイグレーションの検査をすべて実行する）
 3. `.github/workflows/deploy.yml` が `workflow_run` で起動。CI が `push` で成功し、そのコミットが `main` の最新と一致するときだけデプロイする（一致しなければスキップする）。実行中のデプロイは取り消さず、次のデプロイは終了を待つ
 4. 各 deploy ジョブの先頭で preflight validation 実行 (Variables 未設定で fail fast)
 5. backend → backup → frontend の順でデプロイ
