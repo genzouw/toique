@@ -181,7 +181,7 @@ gcloud iam service-accounts add-iam-policy-binding $DEPLOYER_SA \
 
 ### 3-5. Secret Manager (本番値)
 
-`deploy.yml` 内の `--set-secrets` で参照されるシークレットを Secret Manager に作成する:
+`deploy.yml` の `deploy-cloudrun` の `secrets` 入力で参照するシークレットを Secret Manager に作成する:
 
 ```bash
 for secret in DATABASE_URL BETTER_AUTH_SECRET STRIPE_SECRET_KEY \
