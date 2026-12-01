@@ -163,8 +163,9 @@ GitHub リポジトリは一度 Public にすると、その瞬間に world-read
    export GCP_PROJECT_ID=YOUR_GCP_PROJECT_ID
    export GCP_PROJECT_NUMBER=YOUR_GCP_PROJECT_NUMBER
    export GITHUB_REPOSITORY=YOUR_GITHUB_REPOSITORY
-   bun install --frozen-lockfile
-   bunx cdktf deploy
+   export TF_STATE_BUCKET=YOUR_TERRAFORM_STATE_BUCKET
+   npm ci
+   ./bin/cdktf deploy
    ```
 
    apply 後に `gcloud iam workload-identity-pools providers describe github-provider --location=global --workload-identity-pool=github-pool --project=$GCP_PROJECT_ID` で `attributeCondition` が `assertion.repository == "$GITHUB_REPOSITORY" && assertion.ref == 'refs/heads/main'` になっていること、SA Binding の principalSet にも `:ref:refs/heads/main` が含まれていることを確認。

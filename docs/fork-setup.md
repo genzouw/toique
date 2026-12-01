@@ -120,11 +120,12 @@ WIF Pool / Provider / `github-deployer` SA / SA への IAM 設定 / WIF→SA bin
 
 ```bash
 cd infra
-bun install --frozen-lockfile
+npm ci
 export GCP_PROJECT_ID=...
 export GCP_PROJECT_NUMBER=...
 export GITHUB_REPOSITORY=<owner>/<repo>
-bunx cdktf deploy
+export TF_STATE_BUCKET=...
+./bin/cdktf deploy
 ```
 
 `attribute_condition` は `assertion.repository == '<owner>/<repo>' && assertion.ref == 'refs/heads/main'` で厳格化済み。GitHub Actions は workflow ごとに OIDC token を常に発行するが、Google STS への token 交換時にこの条件で評価され、同オーナー他リポ・他ブランチ・PR・タグからの token は **GCP 側で拒否される** (= GCP 認証に失敗する)。
@@ -230,15 +231,18 @@ done
 ```bash
 # 必要な env を export
 export GCP_PROJECT_ID=my-project-prod
+export GCP_PROJECT_NUMBER=123456789012
 export GCP_REGION=asia-northeast1
+export GITHUB_REPOSITORY=<owner>/<repo>
+export TF_STATE_BUCKET=my-terraform-state-bucket
 
 cd infra
-bun install
-bunx cdktf synth
-bunx cdktf deploy
+npm ci
+./bin/cdktf synth
+./bin/cdktf deploy
 ```
 
-未 export だと `infra/main.ts` のフォールバック値 (`example-project-id`) が使われ、Terraform plan 時にダミー値で進行するため、必ず実値を渡してから synth する。
+`GCP_PROJECT_ID` が未 export だと `infra/main.ts` のフォールバック値 (`example-project-id`) が使われ、Terraform plan 時にダミー値で進行するため、必ず実値を渡してから synth する。
 
 ## 9. デプロイの流れ
 
