@@ -10,9 +10,16 @@ on:
     types: [completed]
     branches: [main]
 
+# デプロイの途中で取り消すと Backend と Frontend の版がずれるため、終わるまで次を待たせる。
+# CI の失敗・取り消しなどでデプロイしない実行は別のグループに分け、待機中のデプロイを押し出さない。
+# 条件は deploy-backend・deploy-backup の if と揃える。
 concurrency:
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: true
+  group: >-
+    ${{ (github.event.workflow_run.conclusion == 'success'
+    && github.event.workflow_run.event == 'push'
+    && github.event.workflow_run.head_sha == github.sha)
+    && 'deploy-production' || format('deploy-skip-{0}', github.run_id) }}
+  cancel-in-progress: false
 
 # CodeQL actions/missing-workflow-permissions (#1) 対応。
 # ワークフロー全体で GITHUB_TOKEN を最小権限 (contents: read) に固定し、
@@ -40,7 +47,13 @@ jobs:
     runs-on: ubuntu-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-    if: github.event.workflow_run.conclusion == 'success'
+    # workflow_run の github.sha は main の最新コミットで、CI を通ったコミットとは限らない。
+    # 一致しないときは、最新コミットの CI の完了で始まる Deploy に任せる。
+    # 条件はワークフローの concurrency と揃える。
+    if: >-
+      github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_sha == github.sha
     permissions:
       contents: read
       id-token: write
@@ -242,7 +255,13 @@ jobs:
     runs-on: ubuntu-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-    if: github.event.workflow_run.conclusion == 'success'
+    # workflow_run の github.sha は main の最新コミットで、CI を通ったコミットとは限らない。
+    # 一致しないときは、最新コミットの CI の完了で始まる Deploy に任せる。
+    # 条件はワークフローの concurrency と揃える。
+    if: >-
+      github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_sha == github.sha
     permissions:
       contents: read
       id-token: write

@@ -181,7 +181,7 @@ gcloud iam service-accounts add-iam-policy-binding $DEPLOYER_SA \
 
 ### 3-5. Secret Manager (本番値)
 
-`deploy.yml` 内の `--set-secrets` で参照されるシークレットを Secret Manager に作成する:
+`deploy.yml` の `deploy-cloudrun` の `secrets` 入力で参照するシークレットを Secret Manager に作成する:
 
 ```bash
 for secret in DATABASE_URL BETTER_AUTH_SECRET STRIPE_SECRET_KEY \
@@ -243,10 +243,10 @@ bunx cdktf deploy
 ## 9. デプロイの流れ
 
 1. main ブランチへ push (CI 経由)
-2. `.github/workflows/ci.yml` が成功
-3. `.github/workflows/deploy.yml` が `workflow_run` で起動
+2. `.github/workflows/ci.yml` が成功（`main` への push では、変更したパスに関係なく backend / frontend / E2E / マイグレーションの検査をすべて実行する）
+3. `.github/workflows/deploy.yml` が `workflow_run` で起動。CI が `push` で成功し、そのコミットが `main` の最新と一致するときだけデプロイする（一致しなければスキップする）。実行中のデプロイは取り消さず、次のデプロイは終了を待つ
 4. 各 deploy ジョブの先頭で preflight validation 実行 (Variables 未設定で fail fast)
-5. backend → backup → frontend の順でデプロイ
+5. backend と backup を並行してデプロイし、backend の成功後に frontend をデプロイする
 6. smoke-test ジョブが本番の `/health`・CORS preflight・CSP の `connect-src` を検査（失敗しても本番は元に戻らない）。同じ検査は `production-smoke.yml` が 3 時間おきにも実行する
 
 CI 経由が使えない場合は `docs/manual-deploy.md` のローカル手動デプロイ手順を参照。
