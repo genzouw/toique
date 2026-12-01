@@ -382,7 +382,7 @@ jobs:
           VITE_REPRESENTATIVE_NAME: ${{ vars.VITE_REPRESENTATIVE_NAME }}
           VITE_CONTACT_EMAIL: ${{ vars.VITE_CONTACT_EMAIL }}
       # wranglerVersion に '4' のようなメジャー指定を渡すと、実行時点の 4 系の最新版を入れる (#1150)。
-      # CLOUDFLARE_API_TOKEN を扱うステップで公開直後の版が動くのを防ぐため、
+      # Cloudflare の API トークンを扱うステップで公開直後の版が動くのを防ぐため、
       # Install and build が入れた版 (frontend/bun.lock) をそのまま渡し、版の出どころを bun.lock に一本化する。
       - name: Resolve wrangler version from frontend/bun.lock
         id: wrangler-version
