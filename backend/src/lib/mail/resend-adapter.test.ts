@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ResendAdapter } from './resend-adapter.js';
 
-const sendMock = vi.fn().mockResolvedValue({ id: 'mock-email-id' });
+const sendMock = vi
+  .fn()
+  .mockResolvedValue({ data: { id: 'mock-email-id' }, error: null });
 
 vi.mock('resend', () => ({
   Resend: class {
@@ -12,6 +14,7 @@ vi.mock('resend', () => ({
 describe('ResendAdapter', () => {
   beforeEach(() => {
     sendMock.mockClear();
+    sendMock.mockResolvedValue({ data: { id: 'mock-email-id' }, error: null });
   });
 
   it('uses defaultFrom when message.from is omitted', async () => {
@@ -52,5 +55,24 @@ describe('ResendAdapter', () => {
     expect(sendMock).toHaveBeenCalledWith(
       expect.objectContaining({ from: 'override@toique.dev' }),
     );
+  });
+
+  it('rejects when emails.send returns an error', async () => {
+    sendMock.mockResolvedValueOnce({
+      data: null,
+      error: { name: 'validation_error', message: 'invalid from address' },
+    });
+    const adapter = new ResendAdapter({
+      apiKey: 'test',
+      defaultFrom: 'noreply@toique.dev',
+    });
+
+    await expect(
+      adapter.send({
+        to: ['user@example.com'],
+        subject: 'hello',
+        text: 'body',
+      }),
+    ).rejects.toThrow(/validation_error.*invalid from address/);
   });
 });
