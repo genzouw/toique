@@ -1,11 +1,11 @@
 [
   {
-    "id": "keep-latest-10",
+    "id": "keep-latest-3",
     "action": {
       "type": "Keep"
     },
     "mostRecentVersions": {
-      "keepCount": 10
+      "keepCount": 3
     }
   },
   {
@@ -19,13 +19,13 @@
     }
   },
   {
-    "id": "delete-older-than-30-days",
+    "id": "delete-older-than-7-days",
     "action": {
       "type": "Delete"
     },
     "condition": {
       "tagState": "ANY",
-      "olderThan": "2592000s"
+      "olderThan": "604800s"
     }
   }
 ]

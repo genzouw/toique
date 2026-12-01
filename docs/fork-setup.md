@@ -104,7 +104,7 @@ gcloud artifacts repositories create $ARTIFACT_REPO \
   --repository-format=docker
 
 # コスト削減のためのクリーンアップポリシー（自動削除ルール）の設定
-# 最新10件のイメージを保持し、タグなしイメージや30日以上経過した古いイメージを自動で削除します。
+# イメージごとに最新3件を保持し、タグなしイメージや7日以上経過した古いイメージを自動で削除します。
 #
 # `infra/gcp-cleanup-policy.json` は CDKTF (`infra/main.ts`) 側でも読み込んで利用する
 # Single Source of Truth (SSOT)。ポリシーを変更するときは JSON を編集すれば gcloud 経由と
