@@ -235,7 +235,7 @@ gcloud run jobs get-iam-policy db-backup \
 - `delete-untagged` (DELETE): タグなしイメージを 1 日後に削除
 - `delete-older-than-7-days` (DELETE): 7 日経過したイメージを削除（KEEP > DELETE で評価されるため最新 3 件は守られる）
 
-保持数と日数は、Artifact Registry の無料枠（0.5 GiB）前後に収まるように決めている。古いコミットへ戻すときは、そのコミットを CI で再ビルドする。
+保持数と日数は、Artifact Registry の無料枠（0.5 GiB）前後に収まるように決めている。古いコミットへ戻すときは、そのコミットの内容を戻す revert コミットを main へ push する（`git revert <戻したい範囲>`）。CI を通った main の最新コミットだけがデプロイされ、イメージもそこから再ビルドされる。旧コミットの CI を再実行しても、CI の SHA が現在の main と異なるため deploy はイメージをビルドしない。
 
 **初回 `cdktf deploy` の挙動**:
 
