@@ -277,7 +277,7 @@ jobs:
           context: .
           file: backend/Dockerfile
           target: production
-          tags: toique-backend-production:ci
+          tags: backend-boot-check:ci
           load: true
           cache-from: type=gha,scope=backend
       - name: Boot production image
@@ -291,7 +291,7 @@ jobs:
             -e "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
             -e "STRIPE_SECRET_KEY=$(openssl rand -hex 16)" # free-policy: allow 起動確認用の使い捨ての値で、Stripe へは接続しない
           )
-          docker run -d --name backend-production --network host "${args[@]}" toique-backend-production:ci
+          docker run -d --name backend-production --network host "${args[@]}" backend-boot-check:ci
           trap 'docker logs backend-production' EXIT
 
           # /health は SELECT now() を、/api/auth/get-session は better-auth の初期化と処理を通る。
