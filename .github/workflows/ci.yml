@@ -17,6 +17,9 @@ permissions:
   contents: read
   pull-requests: read
 
+# main への push では、migrations-lint・frontend・frontend-e2e・backend をパスで絞らず常に実行する。
+# deploy.yml は最新コミットの CI の成功だけを条件にするため、絞ると、取り消し・失敗した前の CI の
+# 変更が検証されないままデプロイされる。パスでの絞り込みは pull_request にだけ効かせる。
 jobs:
   changes:
     name: Detect changed paths
@@ -69,7 +72,7 @@ jobs:
     needs: changes
     # changes ジョブが failure になっても本ジョブは走らせる (フォールバックで全件実行)。
     # always() を挟まないと needs 失敗時に GitHub Actions の暗黙ガードで SKIPPED になる。
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.migrations == 'true')
+    if: always() && (github.event_name == 'push' || needs.changes.result != 'success' || needs.changes.outputs.migrations == 'true')
     runs-on: ubuntu-latest
     steps:
       - name: Harden Runner
@@ -135,7 +138,7 @@ jobs:
   frontend:
     name: Frontend (lint / typecheck / format / test / build)
     needs: changes
-    if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+    if: github.event_name == 'push' || needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -166,7 +169,7 @@ jobs:
     needs: changes
     # changes ジョブが failure になっても本ジョブは走らせる (フォールバックで全件実行)。
     # always() を挟まないと needs 失敗時に GitHub Actions の暗黙ガードで SKIPPED になる。
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true')
+    if: always() && (github.event_name == 'push' || needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true')
     runs-on: ubuntu-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -210,7 +213,7 @@ jobs:
   backend:
     name: Backend (lint / typecheck / format / build / test)
     needs: changes
-    if: needs.changes.result != 'success' || needs.changes.outputs.backend == 'true'
+    if: github.event_name == 'push' || needs.changes.result != 'success' || needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
