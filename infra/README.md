@@ -229,7 +229,7 @@ gcloud run jobs get-iam-policy db-backup \
 
 ### Artifact Registry クリーンアップポリシー初回適用時の注意
 
-`infra/main.ts` で定義している `cleanupPolicies` は `cdktf deploy` の **適用と同時に評価され、条件にマッチしたバージョンを実削除する** 仕様（Cleanup Policy は Dry-run モードを明示しない限り即時削除モード）。本リポジトリでは以下の 3 ルールを設定している:
+`infra/main.ts` で定義している `cleanupPolicies` は、`cleanupPolicyDryRun` を指定していないため、条件にマッチしたバージョンを実際に削除する。削除するのは Artifact Registry が定期的に実行するバックグラウンドジョブで、`cdktf deploy` の適用と同時ではない。公式ドキュメントでは、変更は約 1 日以内に反映される（[Cleanup policy](https://cloud.google.com/artifact-registry/docs/repositories/cleanup-policy)）。本リポジトリでは以下の 3 ルールを設定している:
 
 - `keep-latest-3` (KEEP): イメージ（`backend` / `backup`）ごとに最新 3 件は何があっても保持
 - `delete-untagged` (DELETE): タグなしイメージを 1 日後に削除
@@ -239,8 +239,15 @@ gcloud run jobs get-iam-policy db-backup \
 
 **初回 `cdktf deploy` の挙動**:
 
-既存環境で 7 日以上前のタグ付きイメージが残っている場合、初回 apply の瞬間にそれらが（最新 3 件を除き）すべて削除される。ロールバック先として古いタグを参照していた場合は事前に対象を確認しておくこと。
+既存環境で 7 日以上前のタグ付きイメージが残っている場合、初回 apply の後、約 1 日以内にそれらが（最新 3 件を除き）すべて削除される。ロールバック先として古いタグを参照していた場合は事前に対象を確認しておくこと。
 
-挙動を事前に確認したい場合は、`infra/main.ts` の `ArtifactRegistryRepository` リソースに一時的に `cleanupPolicyDryRun: true` を追加して apply し、Cloud Logging の `artifactregistry.googleapis.com/cleanup-policy-events` で削除候補をログ確認した上でフラグを外す二段階運用も可能（[Cleanup policy dry run](https://cloud.google.com/artifact-registry/docs/repositories/cleanup-policy#dry-run) 参照）。
+挙動を事前に確認したい場合は、二段階で適用する。
+
+1. Cloud Audit Logs で、Artifact Registry の「データ書き込み」の監査ログを有効にする（既定では無効）。
+2. `infra/main.ts` の `ArtifactRegistryRepository` リソースに `cleanupPolicyDryRun: true` を一時的に追加して apply する。
+3. 1 日以上待ち、監査ログの `BatchDeleteVersions`（`validateOnly` が `true`）で削除候補を確認する。
+4. `cleanupPolicyDryRun` を外して apply する。
+
+ログのフィルタは [Test your policies with a dry run](https://cloud.google.com/artifact-registry/docs/repositories/cleanup-policy#dry-run) を参照する。
 
 ## バックアップ関連の運用は `docs/backup.md` を参照
