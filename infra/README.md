@@ -34,7 +34,7 @@ CDKTF (TypeScript) で書かれた GCP インフラ定義。
 
 ```bash
 cd infra
-bun install --frozen-lockfile
+npm ci
 
 # 必須 env を export
 export GCP_PROJECT_ID=your-gcp-project-id
@@ -50,11 +50,11 @@ gcloud auth login
 gcloud auth application-default login
 
 # 変更内容の確認
-bunx cdktf synth
-bunx cdktf diff
+./bin/cdktf synth
+./bin/cdktf diff
 
 # 適用
-bunx cdktf deploy
+./bin/cdktf deploy
 ```
 
 ## Terraform Backend バケット（GCS）の事前準備（初回のみ）
@@ -167,7 +167,7 @@ bunx cdktf import \
   --resource-name "artifact-repo"
 ```
 
-import 後に `bunx cdktf diff` を実行し、差分が以下の意図したものだけであることを確認してから `cdktf deploy` する:
+import 後に `./bin/cdktf diff` を実行し、差分が以下の意図したものだけであることを確認してから `cdktf deploy` する:
 
 - `attribute_condition` の変更（広い → 厳格）
 - 既存の `principalSet://...attribute.repository_owner/...` 等の広い binding がある場合、それは Terraform 管理外なので diff には現れない（後述「広い binding の手動確認・削除」で対処）
