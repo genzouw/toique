@@ -163,10 +163,12 @@ GitHub リポジトリは一度 Public にすると、その瞬間に world-read
    export GCP_PROJECT_ID=YOUR_GCP_PROJECT_ID
    export GCP_PROJECT_NUMBER=YOUR_GCP_PROJECT_NUMBER
    export GITHUB_REPOSITORY=YOUR_GITHUB_REPOSITORY
-   export TF_STATE_BUCKET=YOUR_TERRAFORM_STATE_BUCKET
+   export TF_STATE_BUCKET=YOUR_TERRAFORM_STATE_BUCKET   # 本番の WIF Provider を含む既存 state の GCS バケット名
    npm ci
    ./bin/cdktf deploy
    ```
+
+   `TF_STATE_BUCKET` には、本番の WIF Provider が既に記録されている既存の state バケットを指定する (`infra/main.ts` の GcsBackend は `prefix` にスタック ID を使うため、同じバケットなら既存 state を引き継ぐ)。空の別バケットを指定すると、既存リソースの新規作成を試みて失敗する。バケットは CDKTF 管理外で先行作成する前提で、deploy 前に存在することを確認する (`gcloud storage buckets describe gs://$TF_STATE_BUCKET`)。
 
    apply 後に `gcloud iam workload-identity-pools providers describe github-provider --location=global --workload-identity-pool=github-pool --project=$GCP_PROJECT_ID` で `attributeCondition` が `assertion.repository == "$GITHUB_REPOSITORY" && assertion.ref == 'refs/heads/main'` になっていること、SA Binding の principalSet にも `:ref:refs/heads/main` が含まれていることを確認。
 
