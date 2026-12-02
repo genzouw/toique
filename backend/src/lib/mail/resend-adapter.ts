@@ -18,7 +18,7 @@ export class ResendAdapter implements MailAdapter {
 
   async send(message: MailMessage): Promise<void> {
     const from = message.from ?? this.defaultFrom;
-    await this.client.emails.send({
+    const { error } = await this.client.emails.send({
       from,
       to: message.to,
       replyTo: message.replyTo,
@@ -26,5 +26,9 @@ export class ResendAdapter implements MailAdapter {
       text: message.text,
       html: message.html,
     });
+    // Resend SDK は HTTP エラーでも例外を投げず { data: null, error } を返すため、ここで例外にする
+    if (error) {
+      throw new Error(`Resend send failed: ${error.name}: ${error.message}`);
+    }
   }
 }
