@@ -248,10 +248,10 @@ gcloud run jobs get-iam-policy db-backup \
    git revert --no-commit <戻り先>..HEAD
    ```
 
-3. 適用済みの DB マイグレーションは `git revert` では戻らないため、コミット前にマイグレーションとスキーマ定義を現在の内容に戻す。
+3. 適用済みの DB マイグレーションは `git revert` では戻らないため、コミット前にマイグレーションとスキーマ定義を現在の内容に戻す。パスの先頭の `:/` はリポジトリルートを指すため、`infra/` などのサブディレクトリでも実行できる。
 
    ```bash
-   git restore --source=HEAD --staged --worktree db/migrations backend/src/schema.ts
+   git restore --source=HEAD --staged --worktree :/db/migrations :/backend/src/schema.ts
    ```
 
 4. 戻り先のコードが現在の DB スキーマで動くことを確認して、コミットする。
