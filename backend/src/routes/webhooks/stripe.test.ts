@@ -13,6 +13,17 @@ const WEBHOOK_SECRET = 'whsec_test_dummy'; // pragma: allowlist secret
 vi.hoisted(() => {
   process.env.STRIPE_SECRET_KEY = 'sk_test_dummy'; // pragma: allowlist secret
 });
+// 本番の Bun は stripe の exports の bun 条件で worker 向けビルドを読み込み、そこでは同期版の
+// 署名検証が使えない。Vitest は Node 向けビルドを選ぶため、本番と同じビルドへ差し替える。
+// 相対パスのままだと Bun で実行した Vitest が解決できないので、このファイル基準の URL にする。
+vi.mock('stripe', () =>
+  vi.importActual(
+    new URL(
+      '../../../node_modules/stripe/esm/stripe.esm.worker.js',
+      import.meta.url,
+    ).pathname,
+  ),
+);
 vi.mock('@hono/node-server', () => ({ serve: vi.fn() }));
 vi.mock('../../auth/better-auth.js', () => ({
   auth: {
@@ -27,7 +38,7 @@ const { default: db } = await import('../../db.js');
 const signer = new Stripe('sk_test_dummy');
 
 function sign(payload: string, secret = WEBHOOK_SECRET, timestamp?: number) {
-  return signer.webhooks.generateTestHeaderString({
+  return signer.webhooks.generateTestHeaderStringAsync({
     payload,
     secret,
     ...(timestamp === undefined ? {} : { timestamp }),
@@ -57,7 +68,7 @@ function eventPayload(type: string, object: Record<string, unknown>) {
 
 async function deliver(type: string, object: Record<string, unknown>) {
   const payload = eventPayload(type, object);
-  const res = await post(payload, sign(payload));
+  const res = await post(payload, await sign(payload));
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ received: true });
 }
@@ -220,7 +231,7 @@ describe('POST /webhooks/stripe', () => {
       [
         'STRIPE_WEBHOOK_SECRET が未設定',
         async (p) => {
-          const signature = sign(p);
+          const signature = await sign(p);
           vi.stubEnv('STRIPE_WEBHOOK_SECRET', '');
           return post(p, signature);
         },
@@ -228,12 +239,12 @@ describe('POST /webhooks/stripe', () => {
       ],
       [
         '別のシークレットで署名した',
-        async (p) => post(p, sign(p, 'whsec_other')),
+        async (p) => post(p, await sign(p, 'whsec_other')),
         'Invalid signature',
       ],
       [
         '署名後に本文を書き換えた',
-        async (p) => post(`${p} `, sign(p)),
+        async (p) => post(`${p} `, await sign(p)),
         'Invalid signature',
       ],
       [
@@ -241,7 +252,7 @@ describe('POST /webhooks/stripe', () => {
         async (p) =>
           post(
             p,
-            sign(p, WEBHOOK_SECRET, Math.floor(Date.now() / 1000) - 3600),
+            await sign(p, WEBHOOK_SECRET, Math.floor(Date.now() / 1000) - 3600),
           ),
         'Invalid signature',
       ],
