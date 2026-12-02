@@ -269,3 +269,44 @@ jobs:
           docker run --rm --network host
           -e DATABASE_URL=postgresql://toique:toique@localhost:5432/toique
           toique-backend-test:latest
+      # ci-check・ci-test は devDependencies を含み、サーバを起動しない。デプロイする production ステージを
+      # ここで起動し、起動できないコミットで CI を失敗させる (deploy.yml は CI の成功を条件にデプロイする)。
+      - name: Build production image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: backend/Dockerfile
+          target: production
+          tags: backend-boot-check:ci
+          load: true
+          cache-from: type=gha,scope=backend
+      - name: Boot production image
+        run: |
+          # 起動に必須の値は、この実行だけで使う使い捨ての値にする。外部サービスへは接続しない。
+          args=(
+            -e PORT=8080
+            -e DATABASE_URL=postgresql://toique:toique@localhost:5432/toique
+            -e ADMIN_USERNAME=ci
+            -e "ADMIN_PASSWORD=$(openssl rand -hex 16)"
+            -e "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
+            -e "STRIPE_SECRET_KEY=$(openssl rand -hex 16)" # free-policy: allow 起動確認用の使い捨ての値で、Stripe へは接続しない
+          )
+          docker run -d --name backend-production --network host "${args[@]}" backend-boot-check:ci
+          trap 'docker logs backend-production' EXIT
+
+          # /health は SELECT now() を、/api/auth/get-session は better-auth の初期化と処理を通る。
+          for path in /health /api/auth/get-session; do
+            status="$(curl -sS --max-time 5 --retry 20 --retry-delay 1 --retry-all-errors \
+              -f -o /dev/null -w '%{http_code}' "http://localhost:8080${path}")" || true
+            if [ "$status" != 200 ]; then
+              echo "::error::GET ${path} returned ${status}"
+              exit 1
+            fi
+          done
+
+          # listen した直後に終了する不具合 (#313) を見逃さないよう、少し待ってから稼働を確かめる。
+          sleep 5
+          if [ "$(docker inspect -f '{{.State.Running}}' backend-production)" != true ]; then
+            echo '::error::production image exited after startup'
+            exit 1
+          fi
