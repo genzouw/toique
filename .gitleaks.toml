@@ -27,6 +27,9 @@ description = "Detects hardcoded GCP Project IDs"
 regex = '''(?i)(toique-[a-z0-9-]+-prod)'''
 tags = ["gcp", "project-id"]
 [rules.allowlist]
+# PR #1156 の途中コミットでイメージ名に GCP プロジェクト ID と同じ文字列を使った。
+# 現在の内容では解消済みで、履歴は書き換えられないためコミット単位で除外する。
+commits = ["d48d42bb82336a2e9d966ec5316f80fe28de7b20"] # pragma: allowlist secret
 paths = [
     '''\.github/workflows/deploy\.yml''',
     '''\.github/workflows/restore-test\.yml''',
