@@ -140,8 +140,9 @@ describe('POST /webhooks/stripe', () => {
 
   describe('customer.subscription.deleted', () => {
     it('サブスクリプション ID が一致するテナントだけを free に戻す', async () => {
-      const target = await createTenant('pro');
+      // 検索条件が抜けると先に作った行が選ばれやすいので、other を先に作る
       const other = await createTenant('pro');
+      const target = await createTenant('pro');
 
       await deliver('customer.subscription.deleted', {
         id: target.subscriptionId,
@@ -166,8 +167,9 @@ describe('POST /webhooks/stripe', () => {
 
   describe('customer.subscription.updated', () => {
     it('status が canceled なら一致するテナントだけを free に戻す', async () => {
-      const target = await createTenant('pro');
+      // 検索条件が抜けると先に作った行が選ばれやすいので、other を先に作る
       const other = await createTenant('pro');
+      const target = await createTenant('pro');
 
       await deliver('customer.subscription.updated', {
         id: target.subscriptionId,
