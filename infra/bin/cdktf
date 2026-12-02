@@ -42,8 +42,8 @@ Subcommands:
   CDKTF_CLI_VERSION   使用する cdktf-cli のバージョン (default: 0.21)
 
 注意:
-  - Terraform state は現状ローカル管理 (infra/terraform.toique-infra.tfstate)。
-    実行マシン上の state ファイルを失わないよう退避してください。
+  - Terraform state は GCS バケット (環境変数 TF_STATE_BUCKET) で管理します。
+    バケットは事前に作成しておきます (手順は infra/README.md)。
   - Cloud Scheduler の定期実行時刻 (03:00 JST) を避けて deploy してください。
 USAGE
 }

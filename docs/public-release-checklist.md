@@ -142,7 +142,7 @@ GitHub リポジトリは一度 Public にすると、その瞬間に world-read
 
 | #   | 項目                                            | 状況 | メモ                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --- | ----------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0-1 | WIF apply 実機確認                              | ⚠️   | `gcloud iam workload-identity-pools providers describe` で確認したところ、Provider `attributeCondition` は `assertion.repository_owner == 'genzouw'` のまま (緩い)。SA Binding は `attribute.repository/genzouw/toique` で絞り済。`infra/` で `bunx cdktf deploy` を本番に対して実行することで両層を `repository == 'genzouw/toique' && ref == 'refs/heads/main'` に厳格化できる。**Public 化前に必ず apply する** |
+| 0-1 | WIF apply 実機確認                              | ⚠️   | `gcloud iam workload-identity-pools providers describe` で確認したところ、Provider `attributeCondition` は `assertion.repository_owner == 'genzouw'` のまま (緩い)。SA Binding は `attribute.repository/genzouw/toique` で絞り済。`infra/` で `./bin/cdktf deploy` を本番に対して実行することで両層を `repository == 'genzouw/toique' && ref == 'refs/heads/main'` に厳格化できる。**Public 化前に必ず apply する** |
 | 0-2 | Cloudflare API Token スコープ縮小               | ⚠️   | `CLOUDFLARE_API_TOKEN` は GitHub Secrets に保存済だがスコープは API Token 管理画面でのみ確認可能。ダッシュボード `https://dash.cloudflare.com/profile/api-tokens` で対象トークンを開き、Permissions が `Cloudflare Pages:Edit` かつ Account Resources / Zone Resources が `Include specific` (単一 Pages プロジェクト) になっているか確認。広い場合は新規 Token を発行して差し替え                                 |
 | 0-3 | LINE channel secret/token 暗号化                | ✅   | README の「Phase 1 の限界」セクションを削除、`docs/ROADMAP.md` の「既知の制限」セクションを削除、セキュリティ TODO の具体記述を抽象化、`docs/superpowers/README.md` で計画書アーカイブの位置づけを注釈。暗号化実装は別 PR に切り出し                                                                                                                                                                               |
 | 0-4 | gitleaks による最終秘密値スキャン               | ✅   | `gitleaks git .` で 342 commits をスキャン → no leaks。`gitleaks detect --no-git` で検出された 1 件は untracked な `.env` の `RESEND_API_KEY` で、Public 化で漏出する経路なし (前回 L-4 と同じ判定)                                                                                                                                                                                                                |
@@ -163,9 +163,12 @@ GitHub リポジトリは一度 Public にすると、その瞬間に world-read
    export GCP_PROJECT_ID=YOUR_GCP_PROJECT_ID
    export GCP_PROJECT_NUMBER=YOUR_GCP_PROJECT_NUMBER
    export GITHUB_REPOSITORY=YOUR_GITHUB_REPOSITORY
-   bun install --frozen-lockfile
-   bunx cdktf deploy
+   export TF_STATE_BUCKET=YOUR_TERRAFORM_STATE_BUCKET   # 本番の WIF Provider を含む既存 state の GCS バケット名
+   npm ci
+   ./bin/cdktf deploy
    ```
+
+   `TF_STATE_BUCKET` には、本番の WIF Provider が既に記録されている既存の state バケットを指定する (`infra/main.ts` の GcsBackend は `prefix` にスタック ID を使うため、同じバケットなら既存 state を引き継ぐ)。空の別バケットを指定すると、既存リソースの新規作成を試みて失敗する。バケットは CDKTF 管理外で先行作成する前提で、deploy 前に存在することを確認する (`gcloud storage buckets describe gs://$TF_STATE_BUCKET`)。
 
    apply 後に `gcloud iam workload-identity-pools providers describe github-provider --location=global --workload-identity-pool=github-pool --project=$GCP_PROJECT_ID` で `attributeCondition` が `assertion.repository == "$GITHUB_REPOSITORY" && assertion.ref == 'refs/heads/main'` になっていること、SA Binding の principalSet にも `:ref:refs/heads/main` が含まれていることを確認。
 
