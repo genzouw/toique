@@ -235,7 +235,27 @@ gcloud run jobs get-iam-policy db-backup \
 - `delete-untagged` (DELETE): タグなしイメージを 1 日後に削除
 - `delete-older-than-7-days` (DELETE): 7 日経過したイメージを削除（KEEP > DELETE で評価されるため最新 3 件は守られる）
 
-保持数と日数は、Artifact Registry の無料枠（0.5 GiB）前後に収まるように決めている。古いコミットへ戻すときは、そのコミットの内容を戻す revert コミットを main へ push する（`git revert <戻したい範囲>`）。CI を通った main の最新コミットだけがデプロイされ、イメージもそこから再ビルドされる。旧コミットの CI を再実行しても、CI の SHA が現在の main と異なるため deploy はイメージをビルドしない。
+保持数と日数は、Artifact Registry の無料枠（0.5 GiB）前後に収まるように決めている。保持から外れたイメージは削除されるため、[`docs/manual-deploy.md` のロールバック手順](../docs/manual-deploy.md#ロールバック)にある `update-traffic` での切り戻しは、対象のイメージが残っている範囲でしか当てにできない。Cloud Run がイメージのコピーを保持すると[公式ドキュメント](https://docs.cloud.google.com/run/docs/deploying)が述べているのは、配信中のリビジョンがそのイメージを使っている間である。
+
+**古い版を再ビルドして戻す手順**:
+
+デプロイされるのは CI を通った main の最新コミットだけで、イメージもそのコミットから再ビルドされる。旧コミットの CI を再実行しても、CI の SHA が現在の main と異なるため、deploy はイメージをビルドしない。そこで、戻り先の内容を新しいコミットとして main へマージする。
+
+1. 最新の main からトピックブランチを切る。
+2. 戻り先より後の変更を打ち消す。`<戻り先>` には戻したい状態のコミットを指定する（このコミット自体の変更は残る）。
+
+   ```bash
+   git revert --no-commit <戻り先>..HEAD
+   ```
+
+3. 適用済みの DB マイグレーションは `git revert` では戻らないため、コミット前にマイグレーションとスキーマ定義を現在の内容に戻す。
+
+   ```bash
+   git restore --source=HEAD --staged --worktree db/migrations backend/src/schema.ts
+   ```
+
+4. 戻り先のコードが現在の DB スキーマで動くことを確認して、コミットする。
+5. PR を作成して main へマージする。
 
 **初回 `cdktf deploy` の挙動**:
 
