@@ -123,7 +123,7 @@ cd infra
 npm ci
 export GCP_PROJECT_ID=...
 export GCP_PROJECT_NUMBER=...
-export GITHUB_REPOSITORY=<owner>/<repo>
+export GITHUB_REPOSITORY=owner/repo   # 自分のリポジトリの owner/repo に置き換える
 export TF_STATE_BUCKET=...
 ./bin/cdktf deploy
 ```
@@ -233,7 +233,7 @@ done
 export GCP_PROJECT_ID=my-project-prod
 export GCP_PROJECT_NUMBER=123456789012
 export GCP_REGION=asia-northeast1
-export GITHUB_REPOSITORY=<owner>/<repo>
+export GITHUB_REPOSITORY=owner/repo   # 自分のリポジトリの owner/repo に置き換える
 export TF_STATE_BUCKET=my-terraform-state-bucket
 
 cd infra
