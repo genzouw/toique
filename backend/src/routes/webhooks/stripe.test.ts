@@ -1,0 +1,266 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { eq, inArray } from 'drizzle-orm';
+import Stripe from 'stripe';
+import { tenants } from '../../schema.js';
+
+// 署名付きの模擬イベントをアプリ全体へ送り、tenants の課金状態の変化を固定する。
+// index.ts のミドルウェアが正規のイベントを拒否する退行も検出するため、
+// このルート単体ではなく index.ts を読み込む。
+const WEBHOOK_SECRET = 'whsec_test_dummy';
+
+// lib/stripe.ts は読み込み時に STRIPE_SECRET_KEY を参照するため、import より前に設定する。
+vi.hoisted(() => {
+  process.env.STRIPE_SECRET_KEY = 'sk_test_dummy';
+});
+vi.mock('@hono/node-server', () => ({ serve: vi.fn() }));
+vi.mock('../../auth/better-auth.js', () => ({
+  auth: {
+    api: { getSession: async () => null },
+    handler: async () => new Response(null, { status: 404 }),
+  },
+}));
+
+const { default: app } = await import('../../index.js');
+const { default: db } = await import('../../db.js');
+
+const signer = new Stripe('sk_test_dummy');
+
+function sign(payload: string, secret = WEBHOOK_SECRET, timestamp?: number) {
+  return signer.webhooks.generateTestHeaderString({
+    payload,
+    secret,
+    ...(timestamp === undefined ? {} : { timestamp }),
+  });
+}
+
+function post(payload: string, signature?: string) {
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+  };
+  if (signature !== undefined) headers['stripe-signature'] = signature;
+  return app.request('/webhooks/stripe', {
+    method: 'POST',
+    headers,
+    body: payload,
+  });
+}
+
+function eventPayload(type: string, object: Record<string, unknown>) {
+  return JSON.stringify({
+    id: `evt_${randomUUID()}`,
+    object: 'event',
+    type,
+    data: { object },
+  });
+}
+
+async function deliver(type: string, object: Record<string, unknown>) {
+  const payload = eventPayload(type, object);
+  const res = await post(payload, sign(payload));
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ received: true });
+}
+
+const createdIds: string[] = [];
+
+async function createTenant(plan: 'free' | 'pro') {
+  const subscriptionId = plan === 'pro' ? `sub_${randomUUID()}` : null;
+  const [row] = await db
+    .insert(tenants)
+    .values({
+      name: 'stripe-webhook',
+      plan,
+      stripeSubscriptionId: subscriptionId,
+    })
+    .returning({ id: tenants.id });
+  createdIds.push(row!.id);
+  return { id: row!.id, subscriptionId };
+}
+
+async function billingState(id: string) {
+  const [row] = await db
+    .select({
+      plan: tenants.plan,
+      stripeSubscriptionId: tenants.stripeSubscriptionId,
+    })
+    .from(tenants)
+    .where(eq(tenants.id, id));
+  return row;
+}
+
+const FREE = { plan: 'free', stripeSubscriptionId: null };
+const pro = (subscriptionId: string | null) => ({
+  plan: 'pro',
+  stripeSubscriptionId: subscriptionId,
+});
+
+describe('POST /webhooks/stripe', () => {
+  beforeEach(() => {
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', WEBHOOK_SECRET);
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    if (createdIds.length > 0) {
+      await db.delete(tenants).where(inArray(tenants.id, createdIds));
+      createdIds.length = 0;
+    }
+  });
+
+  describe('checkout.session.completed', () => {
+    it('metadata.tenantId のテナントだけを pro にしてサブスクリプション ID を保存する', async () => {
+      const target = await createTenant('free');
+      const other = await createTenant('free');
+      const subscriptionId = `sub_${randomUUID()}`;
+
+      await deliver('checkout.session.completed', {
+        metadata: { tenantId: target.id },
+        subscription: subscriptionId,
+      });
+
+      expect(await billingState(target.id)).toEqual(pro(subscriptionId));
+      expect(await billingState(other.id)).toEqual(FREE);
+    });
+
+    it.each([
+      ['metadata.tenantId が無い', false, true],
+      ['subscription が無い', true, false],
+    ])('%s ときはテナントを変えない', async (_, withTenant, withSub) => {
+      const target = await createTenant('free');
+
+      await deliver('checkout.session.completed', {
+        metadata: withTenant ? { tenantId: target.id } : {},
+        subscription: withSub ? `sub_${randomUUID()}` : null,
+      });
+
+      expect(await billingState(target.id)).toEqual(FREE);
+    });
+  });
+
+  describe('customer.subscription.deleted', () => {
+    it('サブスクリプション ID が一致するテナントだけを free に戻す', async () => {
+      const target = await createTenant('pro');
+      const other = await createTenant('pro');
+
+      await deliver('customer.subscription.deleted', {
+        id: target.subscriptionId,
+        status: 'canceled',
+      });
+
+      expect(await billingState(target.id)).toEqual(FREE);
+      expect(await billingState(other.id)).toEqual(pro(other.subscriptionId));
+    });
+
+    it('一致するテナントが無くても 200 を返し、他のテナントを変えない', async () => {
+      const other = await createTenant('pro');
+
+      await deliver('customer.subscription.deleted', {
+        id: `sub_${randomUUID()}`,
+        status: 'canceled',
+      });
+
+      expect(await billingState(other.id)).toEqual(pro(other.subscriptionId));
+    });
+  });
+
+  describe('customer.subscription.updated', () => {
+    it('status が canceled なら一致するテナントだけを free に戻す', async () => {
+      const target = await createTenant('pro');
+      const other = await createTenant('pro');
+
+      await deliver('customer.subscription.updated', {
+        id: target.subscriptionId,
+        status: 'canceled',
+      });
+
+      expect(await billingState(target.id)).toEqual(FREE);
+      expect(await billingState(other.id)).toEqual(pro(other.subscriptionId));
+    });
+
+    // 現行の挙動を固定する。仕様を変えるときはこのテストも直す。
+    it.each(['active', 'past_due', 'unpaid'])(
+      'status が %s ならプランを変えない',
+      async (status) => {
+        const target = await createTenant('pro');
+
+        await deliver('customer.subscription.updated', {
+          id: target.subscriptionId,
+          status,
+        });
+
+        expect(await billingState(target.id)).toEqual(
+          pro(target.subscriptionId),
+        );
+      },
+    );
+  });
+
+  it('扱わないイベントは 200 を返してテナントを変えない', async () => {
+    const target = await createTenant('pro');
+
+    await deliver('invoice.payment_failed', {
+      subscription: target.subscriptionId,
+      metadata: { tenantId: target.id },
+    });
+
+    expect(await billingState(target.id)).toEqual(pro(target.subscriptionId));
+  });
+
+  describe('署名検証', () => {
+    // どのケースも、受け付けてしまえば free に戻るイベントを送る
+    const cases: [string, (payload: string) => Promise<Response>, string][] = [
+      [
+        '署名ヘッダーが無い',
+        async (p) => post(p),
+        'Missing signature or webhook secret',
+      ],
+      [
+        'STRIPE_WEBHOOK_SECRET が未設定',
+        async (p) => {
+          const signature = sign(p);
+          vi.stubEnv('STRIPE_WEBHOOK_SECRET', '');
+          return post(p, signature);
+        },
+        'Missing signature or webhook secret',
+      ],
+      [
+        '別のシークレットで署名した',
+        async (p) => post(p, sign(p, 'whsec_other')),
+        'Invalid signature',
+      ],
+      [
+        '署名後に本文を書き換えた',
+        async (p) => post(`${p} `, sign(p)),
+        'Invalid signature',
+      ],
+      [
+        '署名の時刻が許容範囲より古い',
+        async (p) =>
+          post(
+            p,
+            sign(p, WEBHOOK_SECRET, Math.floor(Date.now() / 1000) - 3600),
+          ),
+        'Invalid signature',
+      ],
+    ];
+
+    it.each(cases)(
+      '%s リクエストは 400 で拒否し、テナントを変えない',
+      async (_, send, message) => {
+        const target = await createTenant('pro');
+        const payload = eventPayload('customer.subscription.deleted', {
+          id: target.subscriptionId,
+        });
+
+        const res = await send(payload);
+
+        expect(res.status).toBe(400);
+        expect(await res.text()).toBe(message);
+        expect(await billingState(target.id)).toEqual(
+          pro(target.subscriptionId),
+        );
+      },
+    );
+  });
+});
