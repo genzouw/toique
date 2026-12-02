@@ -7,11 +7,11 @@ import { tenants } from '../../schema.js';
 // 署名付きの模擬イベントをアプリ全体へ送り、tenants の課金状態の変化を固定する。
 // index.ts のミドルウェアが正規のイベントを拒否する退行も検出するため、
 // このルート単体ではなく index.ts を読み込む。
-const WEBHOOK_SECRET = 'whsec_test_dummy';
+const WEBHOOK_SECRET = 'whsec_test_dummy'; // pragma: allowlist secret
 
 // lib/stripe.ts は読み込み時に STRIPE_SECRET_KEY を参照するため、import より前に設定する。
 vi.hoisted(() => {
-  process.env.STRIPE_SECRET_KEY = 'sk_test_dummy';
+  process.env.STRIPE_SECRET_KEY = 'sk_test_dummy'; // pragma: allowlist secret
 });
 vi.mock('@hono/node-server', () => ({ serve: vi.fn() }));
 vi.mock('../../auth/better-auth.js', () => ({
