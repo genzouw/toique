@@ -5,3 +5,14 @@
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(self "https://checkout.stripe.com")
+
+# 再設定・メール確認の URL はクエリにトークンを持つため、Referer にはオリジンだけを送る
+# (CSP 違反レポートの Referer は、Cloudflare のリクエストログに伏字化されずに載る)。
+# 同じヘッダを重ねると値がカンマで連結されるため、`/*` の指定を外してから指定し直す。
+/reset-password
+  ! Referrer-Policy
+  Referrer-Policy: origin
+
+/verify-email
+  ! Referrer-Policy
+  Referrer-Policy: origin
