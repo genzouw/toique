@@ -161,7 +161,7 @@ Issue #234 の対応方針 (2) として、Cloudflare Pages 配信下の本番�
 | 項目           | 値 / パス                                                                                                                                             |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ジョブ         | `.github/workflows/ci.yml` の `frontend-e2e`                                                                                                          |
-| ランナー       | `wrangler pages dev frontend/dist`（`_headers` と Pages Functions を本番同等で動作させるため）                                                        |
+| ランナー       | `frontend/` で `wrangler pages dev dist`（`_headers` と Pages Functions を本番同等で動作させるため）                                                  |
 | テストランナー | Playwright (Chromium 単体)                                                                                                                            |
 | テスト定義     | `frontend/e2e/csp-smoke.spec.ts`                                                                                                                      |
 | 対象 URL       | 未認証で到達可能な公開ページ（`/`, `/login`, `/signup`, `/pricing`, `/help`, `/faq`, `/contact`, `/specified-commercial-transactions`, `/for/salon`） |
