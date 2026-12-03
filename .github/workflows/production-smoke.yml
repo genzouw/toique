@@ -1,7 +1,8 @@
 name: Production smoke test
 
 # デプロイ直後 (deploy.yml から workflow_call) と、デプロイの合間 (schedule) の両方で、
-# 本番の API・DB・CORS・CSP・特商法表記を検査する。検査の定義をこのファイルだけに置き、
+# 本番の API・DB・CORS・CSP (違反レポートの受信口を含む)・特商法表記を検査する。
+# 検査の定義をこのファイルだけに置き、
 # デプロイ後と定期実行とで内容がずれないようにする。
 on:
   workflow_call:
@@ -165,3 +166,19 @@ jobs:
             echo "Checked: ${path}"
           done <<< "$scripts"
           exit "$failed"
+
+      # CSP 違反レポートの受信口 (frontend/functions/api/csp-report.ts) がデプロイされていることを確かめる (#1167)。
+      # Pages Functions が無いと静的配信が 405 を返す。関数は対応外の Content-Type を 415 で返し、ログを出さない。
+      - name: CSP report endpoint is deployed
+        run: |
+          if ! status="$(curl -sS --max-time 30 --retry 5 --retry-delay 10 --retry-all-errors \
+            -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: text/plain' --data 'smoke' \
+            "${SITE_ORIGIN}/api/csp-report")"; then
+            echo "::error::Failed to POST ${SITE_ORIGIN}/api/csp-report"
+            exit 1
+          fi
+          if [ "$status" != 415 ]; then
+            echo "::error::POST ${SITE_ORIGIN}/api/csp-report returned ${status} (expected 415). Pages Functions may not be deployed, or the Workers Free daily request limit may be exceeded."
+            exit 1
+          fi
+          echo "OK: /api/csp-report returned ${status}"
