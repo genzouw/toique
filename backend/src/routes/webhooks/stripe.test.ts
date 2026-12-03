@@ -18,6 +18,7 @@ vi.hoisted(() => {
 // 相対パスのままだと Bun で実行した Vitest が解決できないので、このファイル基準の URL にする。
 vi.mock('stripe', () =>
   vi.importActual(
+    // fallow-ignore-next-line unresolved-import -- backend の依存を入れない環境では解決できない
     new URL(
       '../../../node_modules/stripe/esm/stripe.esm.worker.js',
       import.meta.url,
