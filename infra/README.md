@@ -229,16 +229,45 @@ gcloud run jobs get-iam-policy db-backup \
 
 ### Artifact Registry クリーンアップポリシー初回適用時の注意
 
-`infra/main.ts` で定義している `cleanupPolicies` は `cdktf deploy` の **適用と同時に評価され、条件にマッチしたバージョンを実削除する** 仕様（Cleanup Policy は Dry-run モードを明示しない限り即時削除モード）。本リポジトリでは以下の 3 ルールを設定している:
+`infra/main.ts` で定義している `cleanupPolicies` は、`cleanupPolicyDryRun` を指定していないため、条件にマッチしたバージョンを実際に削除する。削除するのは Artifact Registry が定期的に実行するバックグラウンドジョブで、`cdktf deploy` の適用と同時ではない。公式ドキュメントでは、変更は約 1 日以内に反映される（[Cleanup policy](https://cloud.google.com/artifact-registry/docs/repositories/cleanup-policy)）。本リポジトリでは以下の 3 ルールを設定している:
 
-- `keep-latest-10` (KEEP): 最新 10 件は何があっても保持
+- `keep-latest-3` (KEEP): イメージ（`backend` / `backup`）ごとに最新 3 件は何があっても保持
 - `delete-untagged` (DELETE): タグなしイメージを 1 日後に削除
-- `delete-older-than-30-days` (DELETE): 30 日経過したイメージを削除（KEEP > DELETE で評価されるため最新 10 件は守られる）
+- `delete-older-than-7-days` (DELETE): 7 日経過したイメージを削除（KEEP > DELETE で評価されるため最新 3 件は守られる）
+
+保持数と日数は、Artifact Registry の無料枠（0.5 GiB）前後に収まるように決めている。保持から外れたイメージは削除されるため、[`docs/manual-deploy.md` のロールバック手順](../docs/manual-deploy.md#ロールバック)にある `update-traffic` での切り戻しは、対象のイメージが残っている範囲でしか当てにできない。Cloud Run がイメージのコピーを保持すると[公式ドキュメント](https://docs.cloud.google.com/run/docs/deploying)が述べているのは、配信中のリビジョンがそのイメージを使っている間である。
+
+**古い版を再ビルドして戻す手順**:
+
+CI の完了で新しく始まる Deploy は、CI を通った main の最新コミットだけをデプロイし、イメージもそのコミットから再ビルドする。旧コミットの CI を再実行しても、CI の SHA が現在の main と異なるため、deploy はイメージをビルドしない。一方、過去にデプロイした Deploy の実行を再実行すると、元の `GITHUB_SHA` のまま旧コミットがデプロイされる（[GitHub のドキュメント](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)）。main と本番が食い違い、次のマージのデプロイで戻した内容が失われるため、この再実行は復旧に使わない。そこで、戻り先の内容を新しいコミットとして main へマージする。
+
+1. 最新の main からトピックブランチを切る。
+2. 戻り先より後の変更を打ち消す。`<戻り先>` には戻したい状態のコミットを指定する（このコミット自体の変更は残る）。範囲にマージコミットがあると、`-m` を指定しない `git revert` は途中で失敗する。先に `git rev-list --merges <戻り先>..HEAD` を実行し、何も出力されないことを確認する。出力がある場合、この手順は使えないため、出力されたマージコミットより後の戻り先を選ぶ。
+
+   ```bash
+   git revert --no-commit <戻り先>..HEAD
+   ```
+
+3. 適用済みの DB マイグレーションは `git revert` では戻らないため、コミット前にマイグレーションとスキーマ定義を現在の内容に戻す。パスの先頭の `:/` はリポジトリルートを指すため、`infra/` などのサブディレクトリでも実行できる。
+
+   ```bash
+   git restore --source=HEAD --staged --worktree :/db/migrations :/backend/src/schema.ts
+   ```
+
+4. 戻り先のコードが現在の DB スキーマで動くことを確認して、コミットする。
+5. PR を作成して main へマージする。
 
 **初回 `cdktf deploy` の挙動**:
 
-既存環境で 30 日以上前のタグ付きイメージが残っている場合、初回 apply の瞬間にそれらが（最新 10 件を除き）すべて削除される。ロールバック先として古いタグを参照していた場合は事前に対象を確認しておくこと。
+既存環境で 7 日以上前のタグ付きイメージが残っている場合、初回 apply の後、約 1 日以内にそれらが（最新 3 件を除き）すべて削除される。ロールバック先として古いタグを参照していた場合は事前に対象を確認しておくこと。
 
-挙動を事前に確認したい場合は、`infra/main.ts` の `ArtifactRegistryRepository` リソースに一時的に `cleanupPolicyDryRun: true` を追加して apply し、Cloud Logging の `artifactregistry.googleapis.com/cleanup-policy-events` で削除候補をログ確認した上でフラグを外す二段階運用も可能（[Cleanup policy dry run](https://cloud.google.com/artifact-registry/docs/repositories/cleanup-policy#dry-run) 参照）。
+挙動を事前に確認したい場合は、二段階で適用する。
+
+1. Cloud Audit Logs で、Artifact Registry の「データ書き込み」の監査ログを有効にする（既定では無効）。
+2. `infra/main.ts` の `ArtifactRegistryRepository` リソースに `cleanupPolicyDryRun: true` を一時的に追加して apply する。
+3. 1 日以上待ち、監査ログの `BatchDeleteVersions`（`validateOnly` が `true`）で削除候補を確認する。
+4. `cleanupPolicyDryRun` を外して apply する。
+
+ログのフィルタは [Test your policies with a dry run](https://cloud.google.com/artifact-registry/docs/repositories/cleanup-policy#dry-run) を参照する。
 
 ## バックアップ関連の運用は `docs/backup.md` を参照

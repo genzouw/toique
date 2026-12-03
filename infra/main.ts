@@ -340,8 +340,8 @@ class MyStack extends TerraformStack {
 
     // --- Artifact Registry リポジトリ定義とクリーンアップポリシーの設定 ---
     // クリーンアップポリシー: GCP の仕様では KEEP ルールが DELETE ルールよりも優先評価される。
-    // そのため keep-latest-10 にマッチする最新 10 バージョンは何があっても保護され、
-    // それ以外のイメージが UNTAGGED (1 日経過) / 30 日経過の DELETE ルールで掃除される。
+    // そのため keep-latest-3 にマッチする最新 3 バージョン (イメージごと) は何があっても保護され、
+    // それ以外のイメージが UNTAGGED (1 日経過) / 7 日経過の DELETE ルールで掃除される。
     //
     // ポリシーの定義は `infra/gcp-cleanup-policy.json` を Single Source of Truth とし、
     // gcloud (docs/fork-setup.md の quick start) と CDKTF (本ファイル) の両方が

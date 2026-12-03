@@ -223,7 +223,7 @@ backend を最初にデプロイし、`SERVICE_URL` を取得してから fronte
 
 ## ロールバック
 
-backend が壊れた場合、即時切り戻しは以下:
+backend が壊れた場合、即時切り戻しは以下の順で行う。Artifact Registry のクリーンアップポリシーは、イメージごとの最新 3 件を除き、7 日を過ぎた版を削除する。そのため、トラフィックを戻す前に、戻り先のリビジョンのイメージが残っていることを確認する。
 
 ```bash
 # 直近のリビジョン一覧
@@ -232,6 +232,16 @@ gcloud run revisions list \
   --region="$GCP_REGION" \
   --project="$GCP_PROJECT_ID"
 
+# 戻り先のリビジョンのイメージが残っていることを確認する
+IMAGE="$(gcloud run revisions describe <旧リビジョン名> \
+  --region="$GCP_REGION" --project="$GCP_PROJECT_ID" \
+  --format='value(status.imageDigest)')"
+gcloud artifacts docker images describe "$IMAGE"
+```
+
+イメージが残っていない場合は、[`infra/README.md` の「古い版を再ビルドして戻す手順」](../infra/README.md#artifact-registry-クリーンアップポリシー初回適用時の注意)を使う。残っている場合は、トラフィックを戻す。
+
+```bash
 # 100% トラフィックを旧リビジョンへ戻す
 gcloud run services update-traffic "$CLOUD_RUN_SERVICE" \
   --to-revisions=<旧リビジョン名>=100 \
