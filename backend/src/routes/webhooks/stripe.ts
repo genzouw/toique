@@ -23,7 +23,11 @@ app.post('/', async (c) => {
   const rawBody = await c.req.text();
   let event: Stripe.Event;
   try {
-    event = stripe.webhooks.constructEvent(rawBody, sig, webhookSecret);
+    event = await stripe.webhooks.constructEventAsync(
+      rawBody,
+      sig,
+      webhookSecret,
+    );
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.warn('Stripe webhook signature verification failed:', errorMessage);
