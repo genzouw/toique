@@ -143,7 +143,7 @@ Issue [#234](https://github.com/genzouw/toique/issues/234) で観測経路を強
 | 実装              | `frontend/functions/api/csp-report.ts`                                                                              |
 | 受信 Content-Type | `application/csp-report` / `application/reports+json` / `application/json`                                          |
 | 上限              | body 8KB、超過時 `413`。未対応 Content-Type は `415`                                                                |
-| ストレージ        | 当面なし。`console.info` 経由で Cloudflare のログに 1 行 JSON で出力                                                |
+| ストレージ        | 当面なし。`console.info` 経由で Cloudflare のログに 1 行 JSON で出力。URL の `token` クエリの値は伏せる             |
 | `_headers` 側設定 | `Reporting-Endpoints: csp-endpoint="/api/csp-report"` + CSP の `report-uri /api/csp-report; report-to csp-endpoint` |
 | 本番デプロイ      | `.github/workflows/deploy.yml` が `frontend/` で `wrangler pages deploy` を実行し、`functions/` をアップロードする  |
 | 本番の疎通検査    | `.github/workflows/production-smoke.yml` が `text/plain` を `POST` し、`415` を期待する（ログは残らない）           |
