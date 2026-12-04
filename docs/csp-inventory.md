@@ -36,11 +36,13 @@ CSP は document（HTML）の取得時にブラウザが評価する。Cloudflar
 
 ### `img-src`
 
-| 用途                      | 出所                                                         | 備考                    |
-| ------------------------- | ------------------------------------------------------------ | ----------------------- |
-| 自前画像                  | `frontend/public/*` (`favicon`, `ogp`, `sns-icon`, `help/*`) | `'self'` で許可         |
-| データ URI                | base64 等                                                    | `data:` を許可          |
-| Google Analytics ピクセル | `https://*.google-analytics.com`                             | GA トラッキングピクセル |
+| 用途                      | 出所                                                         | 備考                                                                                                                                                              |
+| ------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 自前画像                  | `frontend/public/*` (`favicon`, `ogp`, `sns-icon`, `help/*`) | `'self'` で許可                                                                                                                                                   |
+| データ URI                | base64 等                                                    | `data:` を許可                                                                                                                                                    |
+| Google Analytics ピクセル | `https://*.google-analytics.com`                             | GA トラッキングピクセル                                                                                                                                           |
+|                           | `https://*.analytics.google.com`                             | PR [#242](https://github.com/genzouw/toique/pull/242) で追加。`connect-src` でも許可している GA4 の送信先                                                         |
+| Google Tag Manager        | `https://*.googletagmanager.com`                             | PR [#242](https://github.com/genzouw/toique/pull/242) で追加。GTM 経由のトラッキングピクセルへの備え。現在は gtag.js を直接読み込み、GTM のコンテナは使っていない |
 
 ### `style-src`
 
