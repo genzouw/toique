@@ -382,11 +382,13 @@ class MyStack extends TerraformStack {
 
 // gcp-cleanup-policy.json (gcloud `set-cleanup-policies --policy=...` 用フォーマット) を
 // CDKTF の `cleanupPolicies` 期待スキーマに変換する。両者は同じ意味だが構造が異なる:
-//   JSON: { id, action: { type: 'Keep' | 'Delete' }, ... }
+//   JSON: { name, action: { type: 'Keep' | 'Delete' }, ... }
 //   CDK : { id, action: 'KEEP' | 'DELETE', ... }
+// gcloud は `name` が無いと `Key "name" not found in policy.` で失敗するため、
+// JSON は `name` で持ち、ここで `id` へ変換する。
 // fail-fast で typo 等の不正値は synth 段階で検出する。
 interface RawCleanupPolicy {
-  id: string;
+  name?: string;
   action?: { type?: string };
   mostRecentVersions?: { keepCount: number };
   condition?: { tagState: string; olderThan: string };
@@ -419,21 +421,27 @@ function loadCleanupPolicies(): CleanupPolicy[] {
   }
   const raw = parsed as RawCleanupPolicy[];
 
-  return raw.map((p) => {
+  return raw.map((p, index) => {
+    const name = p.name;
+    if (typeof name !== 'string' || !name.trim()) {
+      throw new Error(
+        `Missing name in cleanup policy at index ${index} of ${jsonPath}. gcloud and CDKTF both require it.`,
+      );
+    }
     const actionType = p.action?.type;
     if (!actionType) {
       throw new Error(
-        `Missing action.type in cleanup policy "${p.id}". Expected "Keep" or "Delete".`,
+        `Missing action.type in cleanup policy "${name}". Expected "Keep" or "Delete".`,
       );
     }
     const action = actionType.toUpperCase();
     if (action !== 'KEEP' && action !== 'DELETE') {
       throw new Error(
-        `Invalid action.type "${actionType}" in cleanup policy "${p.id}". Expected "Keep" or "Delete".`,
+        `Invalid action.type "${actionType}" in cleanup policy "${name}". Expected "Keep" or "Delete".`,
       );
     }
     return {
-      id: p.id,
+      id: name,
       action,
       ...(p.mostRecentVersions
         ? { mostRecentVersions: p.mostRecentVersions }

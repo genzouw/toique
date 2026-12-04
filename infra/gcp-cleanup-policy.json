@@ -1,6 +1,6 @@
 [
   {
-    "id": "keep-latest-3",
+    "name": "keep-latest-3",
     "action": {
       "type": "Keep"
     },
@@ -9,7 +9,7 @@
     }
   },
   {
-    "id": "delete-untagged",
+    "name": "delete-untagged",
     "action": {
       "type": "Delete"
     },
@@ -19,7 +19,7 @@
     }
   },
   {
-    "id": "delete-older-than-7-days",
+    "name": "delete-older-than-7-days",
     "action": {
       "type": "Delete"
     },
