@@ -212,9 +212,9 @@ done
    - Customers: 書き込み
    - Checkout Sessions: 書き込み
    - Customer portal: 書き込み
-4. Stripe ダッシュボードの [Billing > Revenue recovery > Retries](https://dashboard.stripe.com/revenue_recovery/retries) で、支払いの再試行がすべて失敗した後のサブスクリプションの扱いを「サブスクリプションをキャンセル」か「サブスクリプションを未払いとしてマーク」にする。「サブスクリプションを期日経過のままにする」では、未払いのテナントが Pro プランのまま残る。本リポジトリの本番は「サブスクリプションをキャンセル」にしている
-   - 「サブスクリプションをキャンセル」: `customer.subscription.deleted` で `free` に戻り、契約の ID も消える。Pro に戻るには、改めて契約する
-   - 「サブスクリプションを未払いとしてマーク」: `customer.subscription.updated` (`unpaid`) で `free` に戻り、契約の ID は残る。支払いが回復して `active` になると `pro` に戻る。請求期間をまたいで `unpaid` が続いた場合に、カスタマーポータルでの支払いだけで `active` に戻るかは確認していない
+4. Stripe ダッシュボードの [Billing > Revenue recovery > Retries](https://dashboard.stripe.com/revenue_recovery/retries) で、支払いの再試行がすべて失敗した後のサブスクリプションの扱いを「サブスクリプションをキャンセル」にする。本リポジトリの本番もこの設定にしている。再試行が尽きると `customer.subscription.deleted` で `free` に戻り、契約の ID も消える。Pro に戻るには、改めて契約する
+   - 「サブスクリプションを期日経過のままにする」は選ばない。未払いのテナントが Pro プランのまま残る
+   - 「サブスクリプションを未払いとしてマーク」は未検証のため非対応とする。`unpaid` で `free` に戻し、`active` で `pro` に戻す処理はあるが、請求期間をまたいで `unpaid` が続いた場合に、カスタマーポータルでの支払いだけで `active` に戻るかを確認していない
 5. Stripe ダッシュボードの [Settings > Billing > Customer portal](https://dashboard.stripe.com/settings/billing/portal) で、live mode のポータルの設定を保存する。ポータルの設定は live mode とテスト環境で別々に持つため、テスト環境で保存しただけでは本番の「サブスクリプション管理」が使えない（[Stripe のドキュメント](https://docs.stripe.com/customer-management/integrate-customer-portal)）。「顧客による決済手段の更新を許可」と「顧客による請求書と領収書の表示およびダウンロードを許可」は有効にしておく
 
 ## 6. フロントエンド env (build 時に必要)
