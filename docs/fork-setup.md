@@ -212,7 +212,9 @@ done
    - Customers: 書き込み
    - Checkout Sessions: 書き込み
    - Customer portal: 書き込み
-4. Stripe ダッシュボードの [Billing > Revenue recovery > Retries](https://dashboard.stripe.com/revenue_recovery/retries) で、支払いの再試行がすべて失敗した後のサブスクリプションの扱いを「未払い (`unpaid`) にする」に設定する。「期日超過 (`past_due`) のままにする」では、未払いのテナントが Pro プランのまま残る
+4. Stripe ダッシュボードの [Billing > Revenue recovery > Retries](https://dashboard.stripe.com/revenue_recovery/retries) で、支払いの再試行がすべて失敗した後のサブスクリプションの扱いを「サブスクリプションをキャンセル」か「サブスクリプションを未払いとしてマーク」にする。「サブスクリプションを期日経過のままにする」では、未払いのテナントが Pro プランのまま残る。本リポジトリの本番は「サブスクリプションをキャンセル」にしている
+   - 「サブスクリプションをキャンセル」: `customer.subscription.deleted` で `free` に戻り、契約の ID も消える。Pro に戻るには、改めて契約する
+   - 「サブスクリプションを未払いとしてマーク」: `customer.subscription.updated` (`unpaid`) で `free` に戻り、契約の ID は残る。支払いが回復して `active` になると `pro` に戻る。請求期間をまたいで `unpaid` が続いた場合に、カスタマーポータルでの支払いだけで `active` に戻るかは確認していない
 
 ## 6. フロントエンド env (build 時に必要)
 
