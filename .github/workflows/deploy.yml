@@ -404,7 +404,10 @@ jobs:
           # v26.3.0 であり要件を満たすため v4 へ引き上げ済み (#726)。
           # 版は frontend/bun.lock の値で固定する (上の Resolve wrangler version ステップ)。
           wranglerVersion: ${{ steps.wrangler-version.outputs.version }}
-          command: pages deploy frontend/dist --project-name ${{ env.CF_PAGES_PROJECT }} --commit-dirty=true --commit-hash=${{ github.sha }} --commit-message="Deploy ${{ github.sha }}"
+          # wrangler pages deploy は実行ディレクトリの functions/ だけを Pages Functions として
+          # アップロードするため、frontend で実行する (#1167)。
+          workingDirectory: frontend
+          command: pages deploy dist --project-name ${{ env.CF_PAGES_PROJECT }} --commit-dirty=true --commit-hash=${{ github.sha }} --commit-message="Deploy ${{ github.sha }}"
 
   # デプロイ直後の本番の検査。検査の定義は production-smoke.yml にあり、同じ内容を schedule でも実行する。
   smoke-test:
