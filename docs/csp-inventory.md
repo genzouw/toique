@@ -143,8 +143,12 @@ Issue [#234](https://github.com/genzouw/toique/issues/234) で観測経路を強
 | 実装              | `frontend/functions/api/csp-report.ts`                                                                              |
 | 受信 Content-Type | `application/csp-report` / `application/reports+json` / `application/json`                                          |
 | 上限              | body 8KB、超過時 `413`。未対応 Content-Type は `415`                                                                |
-| ストレージ        | 当面なし。`console.info` 経由で Cloudflare のログに 1 行 JSON で出力                                                |
+| ストレージ        | 当面なし。`console.info` 経由で Cloudflare のログに 1 行 JSON で出力。URL の `token` クエリの値は伏せる             |
 | `_headers` 側設定 | `Reporting-Endpoints: csp-endpoint="/api/csp-report"` + CSP の `report-uri /api/csp-report; report-to csp-endpoint` |
+| `Referer`         | `/reset-password` と `/verify-email` は `Referrer-Policy: origin`。リクエストログの `referer` にトークンを残さない  |
+| 本番デプロイ      | `.github/workflows/deploy.yml` が `frontend/` で `wrangler pages deploy` を実行し、`functions/` をアップロードする  |
+| 本番の疎通検査    | `.github/workflows/production-smoke.yml` が `text/plain` を `POST` し、`415` を期待する（ログは残らない）           |
+| 利用枠            | Workers Free の 1 日 100,000 リクエスト（アカウント単位）。受信口に件数の制限は無い                                 |
 
 ### ログ閲覧手順
 
@@ -158,7 +162,7 @@ Issue #234 の対応方針 (2) として、Cloudflare Pages 配信下の本番�
 | 項目           | 値 / パス                                                                                                                                             |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ジョブ         | `.github/workflows/ci.yml` の `frontend-e2e`                                                                                                          |
-| ランナー       | `wrangler pages dev frontend/dist`（`_headers` と Pages Functions を本番同等で動作させるため）                                                        |
+| ランナー       | `frontend/` で `wrangler pages dev dist`（`_headers` と Pages Functions を本番同等で動作させるため）                                                  |
 | テストランナー | Playwright (Chromium 単体)                                                                                                                            |
 | テスト定義     | `frontend/e2e/csp-smoke.spec.ts`                                                                                                                      |
 | 対象 URL       | 未認証で到達可能な公開ページ（`/`, `/login`, `/signup`, `/pricing`, `/help`, `/faq`, `/contact`, `/specified-commercial-transactions`, `/for/salon`） |

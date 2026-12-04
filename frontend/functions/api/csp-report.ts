@@ -32,8 +32,8 @@ export const onRequestPost = async (
   const contentType = (request.headers.get('content-type') ?? '').toLowerCase();
   // `application/json; charset=utf-8` のようにパラメータが付くため、メディアタイプ部分のみを取り出し、
   // `application/json-patch+json` 等への誤マッチを避けるため完全一致で比較する。
-  const mediaType = contentType.split(';')[0].trim();
-  const accepted = ACCEPTED_CONTENT_TYPES.includes(mediaType);
+  const [mediaType = ''] = contentType.split(';');
+  const accepted = ACCEPTED_CONTENT_TYPES.includes(mediaType.trim());
   if (!accepted) {
     return new Response(null, { status: 415 });
   }
@@ -74,7 +74,14 @@ export const onRequestPost = async (
     body: parsedBody,
   };
 
-  console.info(JSON.stringify(logEntry));
+  // document-uri や referer はクエリを保持するため、パスワード再設定・メール確認の
+  // トークンをログに残さない。形式を問わず漏らさないよう、直列化した全体に適用する。
+  console.info(
+    JSON.stringify(logEntry).replace(
+      /([?&]token=)[^&#"\\\s]+/gi,
+      '$1[redacted]',
+    ),
+  );
 
   // ブラウザの Reporting API は 204 を期待する。
   return new Response(null, { status: 204 });

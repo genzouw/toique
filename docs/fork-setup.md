@@ -251,6 +251,6 @@ npm ci
 3. `.github/workflows/deploy.yml` が `workflow_run` で起動。CI が `push` で成功し、そのコミットが `main` の最新と一致するときだけデプロイする（一致しなければスキップする）。実行中のデプロイは取り消さず、次のデプロイは終了を待つ
 4. 各 deploy ジョブの先頭で preflight validation 実行 (Variables 未設定で fail fast)
 5. backend と backup を並行してデプロイし、backend の成功後に frontend をデプロイする
-6. smoke-test ジョブが本番の `/health`・CORS preflight・CSP の `connect-src` を検査（失敗しても本番は元に戻らない）。同じ検査は `production-smoke.yml` が 3 時間おきにも実行する
+6. smoke-test ジョブが本番の `/health`・CORS preflight・CSP の `connect-src`・特商法表記のプレースホルダ残り・CSP 違反レポートの受信口（`/api/csp-report` への `text/plain` の `POST` に `415`）を検査（失敗しても本番は元に戻らない）。同じ検査は `production-smoke.yml` が 3 時間おきにも実行する
 
 CI 経由が使えない場合は `docs/manual-deploy.md` のローカル手動デプロイ手順を参照。
