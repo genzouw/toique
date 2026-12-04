@@ -218,7 +218,10 @@ describe('POST /webhooks/stripe', () => {
       const retrieve = currentStatus('unpaid');
       await event('unpaid');
 
-      expect(retrieve).toHaveBeenCalledWith(target.subscriptionId);
+      expect(retrieve).toHaveBeenCalledWith(target.subscriptionId, undefined, {
+        timeout: 5000,
+        maxNetworkRetries: 0,
+      });
       expect(await billingState(target.id)).toEqual(
         free(target.subscriptionId),
       );
@@ -251,6 +254,40 @@ describe('POST /webhooks/stripe', () => {
         });
       },
     );
+
+    it('同じ契約のイベントが重なっても、先に取得した古い status で上書きしない', async () => {
+      const target = await createTenant('pro');
+      let respondToFirst = () => {};
+      const firstResponse = new Promise<void>((resolve) => {
+        respondToFirst = resolve;
+      });
+      const response = (status: Stripe.Subscription.Status) =>
+        ({ status }) as Stripe.Response<Stripe.Subscription>;
+      const retrieve = vi
+        .spyOn(stripe.subscriptions, 'retrieve')
+        .mockImplementationOnce(async () => {
+          await firstResponse;
+          return response('unpaid');
+        })
+        .mockResolvedValue(response('active'));
+      const event = (status: string) =>
+        deliver('customer.subscription.updated', {
+          id: target.subscriptionId,
+          status,
+        });
+
+      const first = event('unpaid');
+      await vi.waitFor(() => expect(retrieve).toHaveBeenCalledTimes(1));
+      const second = event('active');
+      // 直列化されていなければ、この待ち時間のうちに後の処理が status を取得して書き込む
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const callsWhileFirstPending = retrieve.mock.calls.length;
+      respondToFirst();
+      await Promise.all([first, second]);
+
+      expect(callsWhileFirstPending).toBe(1);
+      expect(await billingState(target.id)).toEqual(pro(target.subscriptionId));
+    });
 
     it('現在の status が canceled なら、古い active のイベントでも free に戻して ID を消す', async () => {
       const target = await createTenant('pro');
