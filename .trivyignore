@@ -39,3 +39,8 @@ CVE-2026-13149
 CVE-2026-14257
 # brace-expansion (2.0.1): DoS via unbounded intermediate arrays (fixed in 2.1.4)
 CVE-2026-69152
+
+# cross-spawn (7.0.6): Windows でだけ成立する command / argument injection
+# exp は infra/osv-scanner.toml の除外の effectiveUntil と同じ日にし、同時に再評価する
+CVE-2026-137199 exp:2027-01-04
+CVE-2026-137198 exp:2027-01-04

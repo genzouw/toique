@@ -70,3 +70,15 @@ reason = "infra の transitive dependency。開発ツールのみで利用し、
 id = "GHSA-gcqx-w48m-w2h4"
 ignoreUntil = 2026-12-17
 reason = "infra の devDependency (jest -> jest-config 経由)。4.3.1 が最新で修正版が未公開。テスト実行時の設定マージにのみ使われ、プロダクション環境には影響しない。親パッケージの更新待ち。"
+
+# cross-spawn 7.0.6 (cdktf に同梱) — GHSA-ghv9-86vm-4v8m (Windows でのバッチファイル起動時の Command Injection)
+[[IgnoredVulns]]
+id = "GHSA-ghv9-86vm-4v8m"
+effectiveUntil = 2027-01-04
+reason = "cdktf 0.21.0 の bundledDependencies (archiver-utils -> glob -> foreground-child 経由) で、lockfile の更新では差し替えられない。Windows でだけ成立し、infra は Linux / macOS でしか実行しない。cdktf 側の対応待ち。"
+
+# cross-spawn 7.0.6 (cdktf に同梱) — GHSA-m6qr-m48x-3xhh (Windows での Argument Injection)
+[[IgnoredVulns]]
+id = "GHSA-m6qr-m48x-3xhh"
+effectiveUntil = 2027-01-04
+reason = "cdktf 0.21.0 の bundledDependencies (archiver-utils -> glob -> foreground-child 経由) で、lockfile の更新では差し替えられない。Windows でだけ成立し、infra は Linux / macOS でしか実行しない。cdktf 側の対応待ち。"
