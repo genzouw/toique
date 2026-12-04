@@ -142,6 +142,8 @@ export type ResourceUsage = { current: number; limit: number };
 
 export type UsageResponse = {
   plan: string;
+  /** Stripe の契約が残っているか (未払いで free に戻ったテナントも true) */
+  hasSubscription: boolean;
   usage: {
     lineChannels: ResourceUsage;
     forms: ResourceUsage;
