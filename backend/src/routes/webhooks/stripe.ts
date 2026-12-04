@@ -8,6 +8,83 @@ import type Stripe from 'stripe';
 
 const app = new Hono();
 
+// 行ロックと DB 接続を保持したまま呼ぶため、Stripe の応答を長く待たず、クライアント内でも再試行しない
+const LOCKED_REQUEST_OPTIONS = { timeout: 5000, maxNetworkRetries: 0 };
+
+/** サブスクリプションの status に対応するテナントの更新内容。変えない status は undefined */
+function billingChangeFor(status: Stripe.Subscription.Status) {
+  switch (status) {
+    case 'active':
+      return { plan: 'pro' };
+    case 'unpaid':
+      // 支払いの回復イベントからテナントを特定できるよう、stripeSubscriptionId は残す
+      return { plan: 'free' };
+    case 'canceled':
+      return { plan: 'free', stripeSubscriptionId: null };
+    default:
+      return undefined;
+  }
+}
+
+/** checkout.session.completed を受けてテナントを pro にする */
+async function applyCheckoutCompleted(session: Stripe.Checkout.Session) {
+  const tenantId = session.metadata?.tenantId;
+  if (tenantId && session.subscription) {
+    await db
+      .update(tenants)
+      .set({
+        plan: 'pro',
+        stripeSubscriptionId: session.subscription as string,
+      })
+      .where(eq(tenants.id, tenantId));
+    logger.info(`Tenant ${tenantId} upgraded to pro`);
+  }
+}
+
+/** customer.subscription.updated の status をテナントのプランに反映する */
+async function applySubscriptionUpdate(subscription: Stripe.Subscription) {
+  // past_due は支払いを再試行している間の猶予として、プランを変えない。
+  // 再試行が尽きた unpaid は free に戻し、支払いが回復して active になったら pro に戻す。
+  const matches = eq(tenants.stripeSubscriptionId, subscription.id);
+  const applied = await db.transaction(async (tx) => {
+    let status = subscription.status;
+    if (status === 'active' || status === 'unpaid') {
+      // 同じ契約の処理が重なると、先に取得した古い status が後から書き込まれる。
+      // テナントの行をロックして、status の取得から更新までを直列化する。
+      // FOR UPDATE はテナントを外部キーで参照する行の追加も待たせるため使わない。
+      const [t] = await tx
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(matches)
+        .limit(1)
+        .for('no key update');
+      if (!t) return undefined;
+      // Stripe はイベントの配信順を保証しないため、現在の status を取り直す。
+      // 取得に失敗した場合は 500 を返し、Stripe の再送に任せる。
+      status = (
+        await stripe.subscriptions.retrieve(
+          subscription.id,
+          undefined,
+          LOCKED_REQUEST_OPTIONS,
+        )
+      ).status;
+    }
+    const change = billingChangeFor(status);
+    if (!change) return undefined;
+    const [t] = await tx
+      .update(tenants)
+      .set(change)
+      .where(matches)
+      .returning({ id: tenants.id });
+    return t && { tenantId: t.id, plan: change.plan, status };
+  });
+  if (applied) {
+    logger.info(
+      `Tenant ${applied.tenantId} plan set to ${applied.plan} (subscription ${applied.status})`,
+    );
+  }
+}
+
 /**
  * POST /webhooks/stripe
  * Stripe Webhook イベントを処理
@@ -36,18 +113,9 @@ app.post('/', async (c) => {
 
   switch (event.type) {
     case 'checkout.session.completed': {
-      const session = event.data.object as Stripe.Checkout.Session;
-      const tenantId = session.metadata?.tenantId;
-      if (tenantId && session.subscription) {
-        await db
-          .update(tenants)
-          .set({
-            plan: 'pro',
-            stripeSubscriptionId: session.subscription as string,
-          })
-          .where(eq(tenants.id, tenantId));
-        logger.info(`Tenant ${tenantId} upgraded to pro`);
-      }
+      await applyCheckoutCompleted(
+        event.data.object as Stripe.Checkout.Session,
+      );
       break;
     }
 
@@ -73,21 +141,7 @@ app.post('/', async (c) => {
     }
 
     case 'customer.subscription.updated': {
-      const subscription = event.data.object as Stripe.Subscription;
-      // ステータスが active でなくなった場合 (支払い失敗等)
-      if (subscription.status !== 'active') {
-        const [t] = await db
-          .select({ id: tenants.id })
-          .from(tenants)
-          .where(eq(tenants.stripeSubscriptionId, subscription.id))
-          .limit(1);
-        if (t && subscription.status === 'canceled') {
-          await db
-            .update(tenants)
-            .set({ plan: 'free', stripeSubscriptionId: null })
-            .where(eq(tenants.id, t.id));
-        }
-      }
+      await applySubscriptionUpdate(event.data.object as Stripe.Subscription);
       break;
     }
   }

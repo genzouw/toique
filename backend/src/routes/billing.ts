@@ -7,9 +7,19 @@ import { frontendUrl } from '../lib/frontend-origin.js';
 
 const app = new Hono();
 
+/** Stripe Customer Portal セッションを作成して URL を返す */
+async function createPortalUrl(customerId: string) {
+  const session = await stripe.billingPortal.sessions.create({
+    customer: customerId,
+    return_url: `${frontendUrl}/dashboard`,
+  });
+  return session.url;
+}
+
 /**
  * POST /api/v1/billing/checkout
- * Stripe Checkout セッションを作成して URL を返す
+ * Stripe Checkout セッションを作成して URL を返す。
+ * 終了していない契約が残るテナントには、Customer Portal の URL を返す
  */
 app.post('/checkout', async (c) => {
   const tenant = c.get('tenant');
@@ -23,12 +33,25 @@ app.post('/checkout', async (c) => {
   const [t] = await db
     .select({
       stripeCustomerId: tenants.stripeCustomerId,
+      stripeSubscriptionId: tenants.stripeSubscriptionId,
     })
     .from(tenants)
     .where(eq(tenants.id, tenant.id))
     .limit(1);
 
   let customerId = t?.stripeCustomerId;
+
+  // 未払い (unpaid) で free に戻したテナントには契約が残る。
+  // 終了していない契約があるうちは二重契約を防ぐため、支払いを再開できるポータルへ案内する。
+  if (customerId && t?.stripeSubscriptionId) {
+    const { status } = await stripe.subscriptions.retrieve(
+      t.stripeSubscriptionId,
+    );
+    if (status !== 'canceled' && status !== 'incomplete_expired') {
+      return c.json({ url: await createPortalUrl(customerId) });
+    }
+  }
+
   if (!customerId) {
     const authUser = c.get('authUser');
     const customer = await stripe.customers.create({
@@ -71,12 +94,7 @@ app.post('/portal', async (c) => {
     return c.json({ error: 'サブスクリプションが見つかりません' }, 400);
   }
 
-  const session = await stripe.billingPortal.sessions.create({
-    customer: t.stripeCustomerId,
-    return_url: `${frontendUrl}/dashboard`,
-  });
-
-  return c.json({ url: session.url });
+  return c.json({ url: await createPortalUrl(t.stripeCustomerId) });
 });
 
 export default app;

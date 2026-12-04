@@ -203,8 +203,19 @@ done
 ## 5. Stripe 側のセットアップ
 
 1. Stripe ダッシュボードで Product と Price を作成し、Pro プランの Price ID を取得 → `STRIPE_PRO_PRICE_ID` Variables に設定
-2. Webhook エンドポイント (`https://<backend>/webhooks/stripe`) を作成し、Signing Secret を `STRIPE_WEBHOOK_SECRET` Secret Manager に保存
-3. Secret key を `STRIPE_SECRET_KEY` Secret Manager に保存
+2. Webhook エンドポイント (`https://<backend>/webhooks/stripe`) を作成し、Signing Secret を `STRIPE_WEBHOOK_SECRET` Secret Manager に保存。購読するイベントは次の 3 つ
+   - `checkout.session.completed`
+   - `customer.subscription.updated`
+   - `customer.subscription.deleted`
+3. Secret key を `STRIPE_SECRET_KEY` Secret Manager に保存。制限付きキーを使う場合は、次の権限を付ける。Subscriptions の読み取り権限が無いと、`active` と `unpaid` の Webhook が 500 になる
+   - Subscriptions: 読み取り
+   - Customers: 書き込み
+   - Checkout Sessions: 書き込み
+   - Customer portal: 書き込み
+4. Stripe ダッシュボードの [Billing > Revenue recovery > Retries](https://dashboard.stripe.com/revenue_recovery/retries) で、支払いの再試行がすべて失敗した後のサブスクリプションの扱いを「サブスクリプションをキャンセル」にする。本リポジトリの本番もこの設定にしている。再試行が尽きると `customer.subscription.deleted` で `free` に戻り、契約の ID も消える。Pro に戻るには、改めて契約する
+   - 「サブスクリプションを期日経過のままにする」は選ばない。未払いのテナントが Pro プランのまま残る
+   - 「サブスクリプションを未払いとしてマーク」は未検証のため非対応とする。`unpaid` で `free` に戻し、`active` で `pro` に戻す処理はあるが、請求期間をまたいで `unpaid` が続いた場合に、カスタマーポータルでの支払いだけで `active` に戻るかを確認していない
+5. Stripe ダッシュボードの [Settings > Billing > Customer portal](https://dashboard.stripe.com/settings/billing/portal) で、live mode のポータルの設定を保存する。ポータルの設定は live mode とテスト環境で別々に持つため、テスト環境で保存しただけでは本番の「サブスクリプション管理」が使えない（[Stripe のドキュメント](https://docs.stripe.com/customer-management/integrate-customer-portal)）。「顧客による決済手段の更新を許可」と「顧客による請求書と領収書の表示およびダウンロードを許可」は有効にしておく
 
 ## 6. フロントエンド env (build 時に必要)
 

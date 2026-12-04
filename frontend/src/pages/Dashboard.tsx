@@ -86,14 +86,16 @@ export default function Dashboard() {
           <h2 className="text-lg font-semibold text-slate-900">利用状況</h2>
           <div className="mt-4 grid gap-3">{usageBars}</div>
           <div className="mt-4 flex gap-4">
-            {usageData.plan === 'free' ? (
+            {usageData.plan === 'free' && (
               <Link
                 to="/pricing"
                 className="text-sm text-slate-600 hover:text-slate-900 underline focus-ring rounded-sm transition-colors"
               >
                 Pro プランにアップグレード
               </Link>
-            ) : (
+            )}
+            {/* 未払いで free に戻っても契約は残るため、解約や支払いができるようにする */}
+            {(usageData.plan !== 'free' || usageData.hasSubscription) && (
               <LoadingButton
                 loading={managing}
                 onClick={async () => {

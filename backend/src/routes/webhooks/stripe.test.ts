@@ -35,6 +35,7 @@ vi.mock('../../auth/better-auth.js', () => ({
 
 const { default: app } = await import('../../index.js');
 const { default: db } = await import('../../db.js');
+const { stripe } = await import('../../lib/stripe.js');
 
 const signer = new Stripe('sk_test_dummy');
 
@@ -101,7 +102,18 @@ async function billingState(id: string) {
   return row;
 }
 
+// updated の処理が取り直す現在の status を差し替える（Stripe の API は呼ばない）
+function currentStatus(status: Stripe.Subscription.Status) {
+  return vi
+    .spyOn(stripe.subscriptions, 'retrieve')
+    .mockResolvedValue({ status } as Stripe.Response<Stripe.Subscription>);
+}
+
 const FREE = { plan: 'free', stripeSubscriptionId: null };
+const free = (subscriptionId: string | null) => ({
+  plan: 'free',
+  stripeSubscriptionId: subscriptionId,
+});
 const pro = (subscriptionId: string | null) => ({
   plan: 'pro',
   stripeSubscriptionId: subscriptionId,
@@ -114,6 +126,7 @@ describe('POST /webhooks/stripe', () => {
 
   afterEach(async () => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
     if (createdIds.length > 0) {
       await db.delete(tenants).where(inArray(tenants.id, createdIds));
       createdIds.length = 0;
@@ -192,22 +205,139 @@ describe('POST /webhooks/stripe', () => {
       expect(await billingState(other.id)).toEqual(pro(other.subscriptionId));
     });
 
-    // 現行の挙動を固定する。仕様を変えるときはこのテストも直す。
-    it.each(['active', 'past_due', 'unpaid'])(
-      'status が %s ならプランを変えない',
-      async (status) => {
-        const target = await createTenant('pro');
-
-        await deliver('customer.subscription.updated', {
+    it('status が unpaid なら ID を残して一致するテナントだけを free に戻し、active に回復したら pro に戻す', async () => {
+      // 検索条件が抜けると先に作った行が選ばれやすいので、other を先に作る
+      const other = await createTenant('pro');
+      const target = await createTenant('pro');
+      const event = (status: string) =>
+        deliver('customer.subscription.updated', {
           id: target.subscriptionId,
           status,
         });
 
-        expect(await billingState(target.id)).toEqual(
-          pro(target.subscriptionId),
-        );
+      const retrieve = currentStatus('unpaid');
+      await event('unpaid');
+
+      expect(retrieve).toHaveBeenCalledWith(target.subscriptionId, undefined, {
+        timeout: 5000,
+        maxNetworkRetries: 0,
+      });
+      expect(await billingState(target.id)).toEqual(
+        free(target.subscriptionId),
+      );
+      expect(await billingState(other.id)).toEqual(pro(other.subscriptionId));
+
+      currentStatus('active');
+      await event('active');
+
+      expect(await billingState(target.id)).toEqual(pro(target.subscriptionId));
+      expect(await billingState(other.id)).toEqual(pro(other.subscriptionId));
+    });
+
+    it.each([
+      ['active', 'unpaid', 'free'],
+      ['unpaid', 'active', 'pro'],
+    ] as const)(
+      '古い %s のイベントが届いても、現在の status が %s なら %s にする',
+      async (eventStatus, status, plan) => {
+        const target = await createTenant('pro');
+        currentStatus(status);
+
+        await deliver('customer.subscription.updated', {
+          id: target.subscriptionId,
+          status: eventStatus,
+        });
+
+        expect(await billingState(target.id)).toEqual({
+          plan,
+          stripeSubscriptionId: target.subscriptionId,
+        });
       },
     );
+
+    it('同じ契約のイベントが重なっても、先に取得した古い status で上書きしない', async () => {
+      const target = await createTenant('pro');
+      let respondToFirst = () => {};
+      const firstResponse = new Promise<void>((resolve) => {
+        respondToFirst = resolve;
+      });
+      const response = (status: Stripe.Subscription.Status) =>
+        ({ status }) as Stripe.Response<Stripe.Subscription>;
+      const retrieve = vi
+        .spyOn(stripe.subscriptions, 'retrieve')
+        .mockImplementationOnce(async () => {
+          await firstResponse;
+          return response('unpaid');
+        })
+        .mockResolvedValue(response('active'));
+      const event = (status: string) =>
+        deliver('customer.subscription.updated', {
+          id: target.subscriptionId,
+          status,
+        });
+
+      const first = event('unpaid');
+      await vi.waitFor(() => expect(retrieve).toHaveBeenCalledTimes(1));
+      const second = event('active');
+      // 直列化されていなければ、この待ち時間のうちに後の処理が status を取得して書き込む
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const callsWhileFirstPending = retrieve.mock.calls.length;
+      respondToFirst();
+      await Promise.all([first, second]);
+
+      expect(callsWhileFirstPending).toBe(1);
+      expect(await billingState(target.id)).toEqual(pro(target.subscriptionId));
+    });
+
+    it('現在の status が canceled なら、古い active のイベントでも free に戻して ID を消す', async () => {
+      const target = await createTenant('pro');
+      currentStatus('canceled');
+
+      await deliver('customer.subscription.updated', {
+        id: target.subscriptionId,
+        status: 'active',
+      });
+
+      expect(await billingState(target.id)).toEqual(FREE);
+    });
+
+    it('status が past_due ならプランを変えない', async () => {
+      const target = await createTenant('pro');
+
+      await deliver('customer.subscription.updated', {
+        id: target.subscriptionId,
+        status: 'past_due',
+      });
+
+      expect(await billingState(target.id)).toEqual(pro(target.subscriptionId));
+    });
+
+    it('一致するテナントが無ければ、Stripe に照会せず 200 を返す', async () => {
+      const retrieve = currentStatus('active');
+
+      await deliver('customer.subscription.updated', {
+        id: `sub_${randomUUID()}`,
+        status: 'active',
+      });
+
+      expect(retrieve).not.toHaveBeenCalled();
+    });
+
+    it('現在の status を取得できなければ 500 を返し、テナントを変えない', async () => {
+      const target = await createTenant('pro');
+      vi.spyOn(stripe.subscriptions, 'retrieve').mockRejectedValue(
+        new Error('stripe unavailable'),
+      );
+      const payload = eventPayload('customer.subscription.updated', {
+        id: target.subscriptionId,
+        status: 'unpaid',
+      });
+
+      const res = await post(payload, await sign(payload));
+
+      expect(res.status).toBe(500);
+      expect(await billingState(target.id)).toEqual(pro(target.subscriptionId));
+    });
   });
 
   it('扱わないイベントは 200 を返してテナントを変えない', async () => {
