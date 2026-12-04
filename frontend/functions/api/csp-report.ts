@@ -6,9 +6,10 @@
 // `report-uri` / `report-to` は当面省略する方針だったが、Issue #234 でこの観測経路の
 // 弱さを解消するため Cloudflare Pages 同一オリジンで CSP レポートを受け付ける。
 //
-// バックエンド Cloud Run ではなく Pages Functions に置く理由は、Cloud Run URL が
-// 動的で CSP の report-* ディレクティブで安定して指せないため (docs/csp-inventory.md
-// で当初省略理由として挙げられていた点)。
+// バックエンド Cloud Run ではなく Pages Functions に置いたのは、導入時点 (Issue #234)
+// ではバックエンドが Cloud Run のサービス URL で公開されていて、CSP の report-*
+// ディレクティブから安定して指せなかったため。現在の API は固定のカスタムドメインで
+// 公開している (経緯は docs/csp-inventory.md の「CSP レポート受信エンドポイント」)。
 
 const MAX_BODY_BYTES = 8 * 1024;
 
