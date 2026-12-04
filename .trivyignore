@@ -41,6 +41,6 @@ CVE-2026-14257
 CVE-2026-69152
 
 # cross-spawn (7.0.6): Windows でだけ成立する command / argument injection
-# infra/osv-scanner.toml の除外（effectiveUntil = 2027-01-04）と同時に再評価する
-CVE-2026-137199
-CVE-2026-137198
+# exp は infra/osv-scanner.toml の除外の effectiveUntil と同じ日にし、同時に再評価する
+CVE-2026-137199 exp:2027-01-04
+CVE-2026-137198 exp:2027-01-04
