@@ -81,3 +81,15 @@ for (const path of PUBLIC_ROUTES) {
     ).toEqual([]);
   });
 }
+
+// 再設定・メール確認の URL はクエリにトークンを持つため、`_headers` で Referer をオリジンに限っている。
+// `/*` の値と連結されていないことも確かめるため、完全一致で比較する。
+for (const path of ['/reset-password', '/verify-email']) {
+  test(`トークン付き URL の画面は Referer をオリジンに限る: ${path}`, async ({
+    request,
+  }) => {
+    const response = await request.get(`${path}?token=dummy`);
+    expect(response.headers()['referrer-policy']).toBe('origin');
+    expect(response.headers()['content-security-policy']).toBeTruthy();
+  });
+}
