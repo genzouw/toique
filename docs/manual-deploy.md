@@ -50,9 +50,12 @@ export GCP_PROJECT_ID=<GCP_PROJECT_ID>
 export GCP_REGION=asia-northeast1
 export ARTIFACT_REPO=toique
 export CLOUD_RUN_SERVICE=toique-backend
+export API_DOMAIN=<API_DOMAIN>
 export SHA=$(git rev-parse HEAD)
 echo "Deploying SHA=$SHA"
 ```
+
+`API_DOMAIN` は backend の API の独自ドメインで、`https://` と末尾の `/` を含めずに指定する。値は GitHub Actions Variables の `API_DOMAIN` に合わせる。未設定の場合は、`.github/workflows/deploy.yml` の `env.API_DOMAIN` の既定値を使う。
 
 ## ① Backend: Docker build → push → Cloud Run デプロイ
 
@@ -144,17 +147,13 @@ rm /tmp/cloud-run-env.yaml
 
 ### 4. BETTER_AUTH_URL を更新
 
-デプロイ後の Cloud Run URL を取得して `BETTER_AUTH_URL` 環境変数を更新する。
+`deploy.yml` と同じく、`BETTER_AUTH_URL` 環境変数に API の独自ドメインを設定する。Cloud Run の URL (`*.run.app`) は指定しない。
 
 ```bash
-SERVICE_URL=$(gcloud run services describe "$CLOUD_RUN_SERVICE" \
-  --region="$GCP_REGION" --project="$GCP_PROJECT_ID" --format="value(status.url)")
-echo "Backend URL: $SERVICE_URL"
-
 gcloud run services update "$CLOUD_RUN_SERVICE" \
   --region="$GCP_REGION" \
   --project="$GCP_PROJECT_ID" \
-  --update-env-vars "BETTER_AUTH_URL=$SERVICE_URL"
+  --update-env-vars "BETTER_AUTH_URL=https://${API_DOMAIN:?}"
 ```
 
 ## ② Backup Job のデプロイ
@@ -180,21 +179,24 @@ gcloud run jobs deploy db-backup \
 
 ## ③ Frontend: build → Cloudflare Pages デプロイ
 
-### 1. Backend の SERVICE_URL を再取得
+### 1. CSP の `connect-src` が API のオリジンを許可していることを確認
 
-`VITE_API_URL` に渡すため、最新の Cloud Run URL を取得する (① で取得済みなら省略可)。
+`frontend/public/_headers` の `connect-src` に `https://$API_DOMAIN` が無いと、ブラウザが API 呼び出しをブロックする。次のコマンドが `OK` を出力することを確認してから build する。
 
 ```bash
-SERVICE_URL=$(gcloud run services describe "$CLOUD_RUN_SERVICE" \
-  --region="$GCP_REGION" --project="$GCP_PROJECT_ID" --format="value(status.url)")
+grep -oE 'connect-src [^;]*' frontend/public/_headers \
+  | tr ' ' '\n' \
+  | grep -qxF "https://${API_DOMAIN:?}" && echo OK || echo "NG: connect-src に API のオリジンがありません"
 ```
+
+`NG` の場合は、`API_DOMAIN` の値を見直す。ドメインを変更した場合は、`_headers` の `connect-src` も書き換える ([`docs/fork-setup.md`](fork-setup.md) の「手動編集が必要なアセット」を参照)。
 
 ### 2. build
 
 ```bash
 (cd frontend && \
   bun install --frozen-lockfile && \
-  VITE_API_URL="$SERVICE_URL" VITE_GA_TRACKING_ID="${VITE_GA_TRACKING_ID:-}" bun run build)
+  VITE_API_URL="https://${API_DOMAIN:?}" VITE_GA_TRACKING_ID="${VITE_GA_TRACKING_ID:-}" bun run build)
 ```
 
 `VITE_GA_TRACKING_ID` は GA トラッキング ID。CI では `vars.VITE_GA_TRACKING_ID` から取っている。必要なら手元の値を `export VITE_GA_TRACKING_ID=...` で渡す (不要なら空でも build は通る)。
@@ -214,12 +216,13 @@ SERVICE_URL=$(gcloud run services describe "$CLOUD_RUN_SERVICE" \
 
 ```text
 ① backend デプロイ
-  ↓ (SERVICE_URL を得る)
-② backup ジョブデプロイ (① と並行実行可、SERVICE_URL に依存しない)
-③ frontend デプロイ (① の SERVICE_URL に依存)
+  ↓
+③ frontend デプロイ (① の成功後に実行)
+
+② backup ジョブデプロイ (① と並行実行可)
 ```
 
-backend を最初にデプロイし、`SERVICE_URL` を取得してから frontend を build するのが CI と同じフロー。
+backend のデプロイが成功してから frontend をデプロイするのが CI と同じフロー。
 
 ## ロールバック
 
@@ -259,7 +262,7 @@ frontend は Cloudflare Pages の「Deployments」画面から「Rollback」ボ�
 | `exec format error` (Cloud Run 起動失敗)                               | `docker buildx build` に `--platform linux/amd64` を渡したか                                 |
 | `Secret Manager` 404                                                   | `gcloud secrets list --project=<GCP_PROJECT_ID>` で対象シークレットが存在するか確認          |
 | `drizzle-kit: command not found`                                       | `cd backend && bun install` で devDependencies が入っているか                                |
-| Cloudflare Pages デプロイ後に CSP 違反                                 | `frontend/public/_headers` の `connect-src` に新 backend URL を含むか確認                    |
+| Cloudflare Pages デプロイ後に CSP 違反                                 | `frontend/public/_headers` の `connect-src` に `https://$API_DOMAIN` があるか                |
 
 ## 参考
 
