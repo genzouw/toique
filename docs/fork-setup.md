@@ -203,8 +203,16 @@ done
 ## 5. Stripe 側のセットアップ
 
 1. Stripe ダッシュボードで Product と Price を作成し、Pro プランの Price ID を取得 → `STRIPE_PRO_PRICE_ID` Variables に設定
-2. Webhook エンドポイント (`https://<backend>/webhooks/stripe`) を作成し、Signing Secret を `STRIPE_WEBHOOK_SECRET` Secret Manager に保存
-3. Secret key を `STRIPE_SECRET_KEY` Secret Manager に保存
+2. Webhook エンドポイント (`https://<backend>/webhooks/stripe`) を作成し、Signing Secret を `STRIPE_WEBHOOK_SECRET` Secret Manager に保存。購読するイベントは次の 3 つ
+   - `checkout.session.completed`
+   - `customer.subscription.updated`
+   - `customer.subscription.deleted`
+3. Secret key を `STRIPE_SECRET_KEY` Secret Manager に保存。制限付きキーを使う場合は、次の権限を付ける。Subscriptions の読み取り権限が無いと、`active` と `unpaid` の Webhook が 500 になる
+   - Subscriptions: 読み取り
+   - Customers: 書き込み
+   - Checkout Sessions: 書き込み
+   - Customer portal: 書き込み
+4. Stripe ダッシュボードの [Billing > Revenue recovery > Retries](https://dashboard.stripe.com/revenue_recovery/retries) で、支払いの再試行がすべて失敗した後のサブスクリプションの扱いを「未払い (`unpaid`) にする」に設定する。「期日超過 (`past_due`) のままにする」では、未払いのテナントが Pro プランのまま残る
 
 ## 6. フロントエンド env (build 時に必要)
 
