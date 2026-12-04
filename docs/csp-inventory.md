@@ -26,13 +26,13 @@ CSP は document（HTML）の取得時にブラウザが評価する。Cloudflar
 
 ### `connect-src`
 
-| 用途              | 接続先                                                      | 備考                                                                                                                                                                                                                                                                                   |
-| ----------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 自社 SPA オリジン | `'self'`                                                    | SPA から自オリジンへの fetch（同一ホスト配信の静的アセット、将来の Pages Functions 等）の保険                                                                                                                                                                                          |
-| 自社 API          | `VITE_API_URL` の origin（本番は Cloud Run のサービス URL） | Better Auth `/api/auth/*` を含む。SPA とは別オリジンなので `'self'` では到達できず明示が必要。`_headers` ではプレースホルダ `__VITE_API_ORIGIN__` を使用し、`frontend/scripts/inject-csp-api-origin.mjs` が post-build で実値に置換する（後述「CSP の `connect-src` テンプレ化」参照） |
-| Google Analytics  | `https://*.google-analytics.com`                            | GA4 のイベント送信                                                                                                                                                                                                                                                                     |
-|                   | `https://*.analytics.google.com`                            | （GA4 のリージョナル送信用）                                                                                                                                                                                                                                                           |
-|                   | `https://*.googletagmanager.com`                            | gtag 設定取得                                                                                                                                                                                                                                                                          |
+| 用途              | 接続先                           | 備考                                                                                                                                                                                                    |
+| ----------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 自社 SPA オリジン | `'self'`                         | SPA から自オリジンへの fetch（同一ホスト配信の静的アセット、将来の Pages Functions 等）の保険                                                                                                           |
+| 自社 API          | `https://api.toique.genzouw.com` | Better Auth `/api/auth/*` を含む。SPA とは別オリジンなので `'self'` では到達できず明示が必要。`frontend/public/_headers` に直接指定している（後述「CSP の `connect-src` に指定する API オリジン」参照） |
+| Google Analytics  | `https://*.google-analytics.com` | GA4 のイベント送信                                                                                                                                                                                      |
+|                   | `https://*.analytics.google.com` | （GA4 のリージョナル送信用）                                                                                                                                                                            |
+|                   | `https://*.googletagmanager.com` | gtag 設定取得                                                                                                                                                                                           |
 
 ### `img-src`
 
@@ -104,7 +104,7 @@ frame-ancestors 'none';
 ```text
 default-src 'self';
 script-src 'self' https://www.googletagmanager.com;
-connect-src 'self' __VITE_API_ORIGIN__ https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com;
+connect-src 'self' https://api.toique.genzouw.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com;
 img-src 'self' data: https://*.google-analytics.com;
 style-src 'self' 'unsafe-inline';
 font-src 'self';
@@ -116,26 +116,25 @@ base-uri 'self';
 
 > `style-src 'unsafe-inline'` は React の `style` 属性経由のスタイルを許可するため一旦許容。長期的には CSS-in-JS の見直しか `style-src-attr` 分離を検討。
 
-> `__VITE_API_ORIGIN__` は `frontend/scripts/inject-csp-api-origin.mjs` が post-build で `process.env.VITE_API_URL` のオリジンに置換するプレースホルダ（後述「CSP の `connect-src` テンプレ化」参照）。
+> このコードブロックは出発点の案である。現在配信しているポリシーは `frontend/public/_headers` を参照する。
 
-## CSP の `connect-src` テンプレ化（Issue #235）
+## CSP の `connect-src` に指定する API オリジン
 
-PR #233 緊急復旧時に `frontend/public/_headers` の `connect-src` へ Cloud Run URL を直書きしたが、GCP プロジェクト移管・サービス名変更・リージョン移転で乖離する余地があるため、`.github/workflows/deploy.yml` で既に動的注入されている `VITE_API_URL` を CSP 側でも参照する形に変更した。
+`frontend/public/_headers` の `connect-src` には、API のカスタムドメイン `https://api.toique.genzouw.com` を直接指定している。ビルドは `_headers` を書き換えないため、`VITE_API_URL` を変えても CSP の指定は変わらない。両者のオリジンが食い違うと、`_headers` を適用して配信した画面では API 呼び出しが CSP でブロックされる。
 
-| 項目           | 値                                                                                       |
-| -------------- | ---------------------------------------------------------------------------------------- |
-| プレースホルダ | `__VITE_API_ORIGIN__`（`frontend/public/_headers`）                                      |
-| 置換スクリプト | `frontend/scripts/inject-csp-api-origin.mjs`（post-build で `dist/_headers` を書き換え） |
-| 置換ロジック   | `new URL(process.env.VITE_API_URL).origin`                                               |
-| フォールバック | `VITE_API_URL` 未設定時は `http://localhost:3000`（CI test build / ローカル用）          |
-| 異常時の挙動   | URL 不正 / プレースホルダ未検出は `exit 1`                                               |
-| 連結ポイント   | `frontend/package.json` の `build` スクリプト末尾                                        |
+| 項目                        | 指定箇所・確認方法                                                                                        |
+| --------------------------- | --------------------------------------------------------------------------------------------------------- |
+| CSP の指定                  | `frontend/public/_headers` の `connect-src`（固定値）                                                     |
+| 本番ビルドの `VITE_API_URL` | `.github/workflows/deploy.yml` が `https://${API_DOMAIN}` を渡す                                          |
+| CI の E2E の `VITE_API_URL` | `.github/workflows/ci.yml` の `frontend-e2e` が `_headers` と同じ値を指定する                             |
+| 本番の検査                  | `.github/workflows/production-smoke.yml` が `connect-src` に `https://${API_DOMAIN}` があることを確かめる |
+| ドメインを変える手順        | [`docs/fork-setup.md`](./fork-setup.md) の「手動編集が必要なアセット」                                    |
 
-中長期的にはバックエンドにカスタムドメイン（例: `api.toique.genzouw.com`）を割り当て、`_headers` をカスタムドメインで固定する案を別 Issue で追跡する。その時点で本スクリプトは撤去予定。
+以前は `_headers` のプレースホルダを、ビルド後のスクリプトで `VITE_API_URL` のオリジンに置換していた（Issue [#235](https://github.com/genzouw/toique/issues/235)）。API にカスタムドメインを割り当てたため、PR [#328](https://github.com/genzouw/toique/pull/328) で固定値に変え、スクリプトを撤去した。
 
 ## CSP レポート受信エンドポイント
 
-Issue [#234](https://github.com/genzouw/toique/issues/234) で観測経路を強化し、`report-uri` / `report-to` 双方を有効化した。受信先は Cloudflare Pages 同一オリジンに常設している（バックエンド Cloud Run の URL は動的でディレクティブから安定して指せないため、Pages Functions の固定パスに集約している）。
+Issue [#234](https://github.com/genzouw/toique/issues/234) で観測経路を強化し、`report-uri` / `report-to` 双方を有効化した。受信先は Cloudflare Pages 同一オリジンに常設している。導入時点ではバックエンドが Cloud Run のサービス URL で公開されていて、ディレクティブから安定して指せなかったため、Pages Functions の固定パスに集約した。
 
 | 項目              | 値 / パス                                                                                                           |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------- |

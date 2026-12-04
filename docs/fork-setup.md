@@ -225,6 +225,7 @@ done
 
 - `frontend/public/ogp.svg` / `ogp.png`: OGP 画像。配信するのは `ogp.png` で、`ogp.svg` はその原本。サービス名やキャッチコピーを変えるときは SVG を編集し、`rsvg-convert -w 1200 -h 630 ogp.svg -o ogp.png` で PNG を作り直す。画像にドメイン名は入れていないため、ドメインの書き換えは不要。
 - `frontend/public/_headers`: CSP の `connect-src` に API のオリジン `https://api.toique.genzouw.com` を直書きしている。`API_DOMAIN` を変えたら、この値も `https://<API_DOMAIN>` に書き換える。書き換えないと、本番の API 呼び出しが CSP でブロックされ、デプロイ後の smoke-test も失敗する。
+- `.github/workflows/ci.yml`: `frontend-e2e` ジョブの `VITE_API_URL` に API のオリジン `https://api.toique.genzouw.com` を直書きしている。`_headers` の `connect-src` と同じ値に書き換える。食い違うと E2E が CSP 違反で失敗し、CI の成功を条件とするデプロイも実行されない。
 
 ## 8. CDKTF (infra) 実行
 
