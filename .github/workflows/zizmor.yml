@@ -24,4 +24,4 @@ permissions:
 jobs:
   zizmor:
     if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
-    uses: genzouw/ci-workflows/.github/workflows/zizmor.yml@67603cf51df4040862008580cde02c6a60896b49 # v1.5.90
+    uses: genzouw/ci-workflows/.github/workflows/zizmor.yml@81992542720c4eeadf2f430b862a733c6046a094 # v1.5.93
