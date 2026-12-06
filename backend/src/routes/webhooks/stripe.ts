@@ -26,18 +26,51 @@ function billingChangeFor(status: Stripe.Subscription.Status) {
   }
 }
 
+/** 終了した契約の status。checkout.session.completed の再送で pro に戻さない */
+const ENDED_STATUSES: Stripe.Subscription.Status[] = [
+  'canceled',
+  'unpaid',
+  'incomplete_expired',
+];
+
 /** checkout.session.completed を受けてテナントを pro にする */
 async function applyCheckoutCompleted(session: Stripe.Checkout.Session) {
   const tenantId = session.metadata?.tenantId;
-  if (tenantId && session.subscription) {
-    await db
+  if (!tenantId || !session.subscription) return;
+  const subscriptionId =
+    typeof session.subscription === 'string'
+      ? session.subscription
+      : session.subscription.id;
+  const upgraded = await db.transaction(async (tx) => {
+    // customer.subscription.updated と同じく、テナントの行をロックして
+    // status の取得から更新までを直列化する。
+    const [t] = await tx
+      .select({ id: tenants.id })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId))
+      .limit(1)
+      .for('no key update');
+    if (!t) return false;
+    // 解約後に再送されたイベントで pro に戻さないよう、現在の status を取得する。
+    // 取得に失敗した場合は 500 を返し、Stripe の再送に任せる。
+    const { status } = await stripe.subscriptions.retrieve(
+      subscriptionId,
+      undefined,
+      LOCKED_REQUEST_OPTIONS,
+    );
+    if (ENDED_STATUSES.includes(status)) return false;
+    await tx
       .update(tenants)
-      .set({
-        plan: 'pro',
-        stripeSubscriptionId: session.subscription as string,
-      })
+      .set({ plan: 'pro', stripeSubscriptionId: subscriptionId })
       .where(eq(tenants.id, tenantId));
+    return true;
+  });
+  if (upgraded) {
     logger.info(`Tenant ${tenantId} upgraded to pro`);
+  } else {
+    logger.info(
+      `Tenant ${tenantId} not upgraded: tenant missing or subscription ${subscriptionId} ended`,
+    );
   }
 }
 
