@@ -60,7 +60,8 @@ LINE公式アカウントを接続し、対話型フォームで問い合わせ�
 ### 必要なもの
 
 - Docker / Docker Compose
-- Bun 1.3+
+- Bun 1.3+（`minimumReleaseAge` の利用）
+- Bun 1.4.4+（`minimumReleaseAgeExcludes` の `pkg@version` 指定の利用）
 - ngrok（LINE Webhook をローカルに公開する場合）
 
 ### ポート設定
