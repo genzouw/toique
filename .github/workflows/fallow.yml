@@ -19,4 +19,4 @@ permissions:
 
 jobs:
   fallow:
-    uses: genzouw/ci-workflows/.github/workflows/fallow.yml@67603cf51df4040862008580cde02c6a60896b49 # v1.5.90
+    uses: genzouw/ci-workflows/.github/workflows/fallow.yml@81992542720c4eeadf2f430b862a733c6046a094 # v1.5.93
