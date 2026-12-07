@@ -29,7 +29,9 @@
       "修正版 (OSV-Scanner が検出する脆弱性など) は、この設定がないと取り込まれない。",
       "実行は月曜 06:30 JST の OSV-Scanner 週次スキャンより前に収める。",
       "lockFileMaintenance はリリース時刻を持たず、トップレベルの minimumReleaseAge (3 days) の対象外のため、",
-      "公開直後の推移的依存が冷却期間なしで入りうる。自動マージすると冷却期間を素通りするので、",
+      "推移的依存の冷却期間はルート・backend/・frontend/ の bunfig.toml (install.minimumReleaseAge) で Bun に判定させる。",
+      "Renovate の実行環境で bunfig.toml が効くことは未確認。最初の PR で、版が変わったパッケージに",
+      "PR 作成時刻から 3 日以内に公開された版が無いことを確かめるまで (手順は Issue #1186 の「検証方法」)、",
       "automerge は false にして、差分を確認してから手動でマージする。",
       "infra/** は packageRules で Renovate の対象外にしている。"
     ],

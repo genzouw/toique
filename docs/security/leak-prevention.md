@@ -26,6 +26,10 @@
      - Dependabot alerts は有効のままにします。アラートを表示するだけで PR は作らないため、`Renovate` と重なりません。`Renovate` の `vulnerabilityAlerts` も Dependabot alerts を入力にするため、無効にすると脆弱性修正 PR も作られなくなります。
      - Dependabot security updates は無効にします。`Renovate` の `vulnerabilityAlerts` と脆弱性修正 PR が重複するためです。
      - `.github/dependabot.yml` は npm 4 ディレクトリを対象に `open-pull-requests-limit: 0` で置きます。バージョン更新 PR は作らず、Renovate と重複しません。この設定は security updates の PR 作成には効かないため、security updates は上記のとおりリポジトリ設定で無効にします。詳細は後述の「パッケージの定期スキャン (Dependabot)」を参照してください。
+   - **依存の冷却期間 (Bun):** `Renovate` の `minimumReleaseAge` が判定するのは、`Renovate` が更新を提案する直接依存の版だけです。推移的依存は、`bun.lock` を持つルート・`backend/`・`frontend/` の `bunfig.toml`（`install.minimumReleaseAge = 259200`、3 日）で Bun が版を解決するときに判定します。手元の `bun add`・`bun update` にも効きます。次の点に注意してください。
+     - 判定するのは新しく版を解決するときだけです。`bun.lock` に記録済みの版は、公開から 3 日未満でも `bun install --frozen-lockfile` で入ります。`bunx` で実行する CLI と、npm で管理する `infra/` は対象外です。
+     - 範囲を満たす版が公開から 3 日未満のものしか無いと、解決は `blocked by minimum-release-age` で失敗します。脆弱性修正などで急ぐ場合は、該当ディレクトリの `bunfig.toml` の `[install]` に `minimumReleaseAgeExcludes = ["<パッケージ名>@<版>"]` を足し、その版だけを除外します。版を省くとそのパッケージの全版が除外されるため、必ず版を指定します。除外した版の公開から 3 日を過ぎたら、その行を削除します。
+     - `Renovate` は lockfile の更新に失敗しても、`package.json` だけを変えた PR を作り、`renovate/artifacts` のチェックを赤にします。このチェックは必須ではないため、**赤の PR は承認しないでください**。承認すると自動マージされ、`bun.lock` と食い違った `package.json` が `main` に入り、`bun install --frozen-lockfile` を実行する CI とデプロイが失敗するおそれがあります。除外を足すか、冷却期間が過ぎてから PR の rebase/retry チェックボックスを押して再試行します。`Renovate` は定期実行だけでは失敗した artifact を再生成せず、依存の新しい版の公開や PR の競合などでブランチを更新する条件が成立したときにだけ再試行するため、チェックボックスを押さないと PR は赤のまま残ります。
    - **pre-commit フックの定期更新:** 以前は週次の `pre-commit-autoupdate.yml` がこの更新 PR を作る想定でしたが、実際には一度も PR を作っていません。Actions の allow-list に `peter-evans/create-pull-request` が無く、導入（#681）後の 12 回の実行（2026-08-23〜2026-11-09）はすべて起動時に失敗しました（`startup_failure`）。そのためローカル検知ツールの版は手動でしか上がっておらず、2026-11 にこのワークフローを撤去して `Renovate` に移しました。現在は `Renovate` の pre-commit manager が、`.pre-commit-config.yaml` の `rev`（`pre-commit-hooks` / `gitleaks` / `trufflehog`）の更新 PR を作成します。ローカル検知ツールの版が上がるのは、その PR をレビューしてマージしたときです。`.pre-commit-config.yaml` や `.gitleaks.toml` を変える PR では `.github/workflows/pre-commit.yml`（Verify pre-commit hooks）が `pre-commit install-hooks` と `pre-commit run --all-files` を実行し、フックのビルド失敗や `.gitleaks.toml` との非互換を検出します。ただしこれらの PR は自動マージせず、マージ前にこのジョブの成功を確認します（`.husky/pre-commit` のフォールバック経路は確かめません）。なお **`detect-secrets` は自動更新の対象外（手動更新）** です。`detect-secrets` の版は `.pre-commit-config.yaml` の `rev` だけでなく `.secrets.baseline`（`"version"`）、`.husky/pre-commit`（バージョン不一致時はハードフェイル）、`package.json`（`detect-secrets:update`）、および本ドキュメントにも固定されており、`rev` だけを上げるとフォールバック経路のエントロピースキャンが停止します。更新する場合は上記すべてを揃えて変更し、`bun run detect-secrets:update` でベースラインを再生成してください。
 
 4. **エディタによる保存時整形・表示除外・保存時検知 (Editor)**
@@ -142,6 +146,7 @@ if: github.event_name == 'push' || github.event_name == 'schedule' || github.eve
 3. `skipped` のジョブについて、上記のイベント分岐によるものか、パスフィルタによるものかを確認する。
 4. **同一リポジトリの PR の場合:** Security タブの Code scanning alerts に新規アラートが出ていないこと。
 5. **フォークからの PR の場合:** `secretlint.yml` / `osv-scanner.yml` / `codeql.yml` は `pull_request` イベントでは SARIF を Security タブへアップロードしません（`if: ... != 'pull_request'` の条件、および CodeQL の `upload: never` 分岐）。そのためこれら 3 ワークフローについては、Security タブに新規アラートが無いことは検査結果が無いことと区別できません。代わりに各ジョブの成否（必須 / 任意を問わない）とログを個別に確認し、ワークフローがアーティファクトを提供している場合はその内容も確認してください。Security タブでの確認は、マージ後に `main` への push で再実行された結果に対して行ってください（「マージ後に確認すること」参照）。
+6. **`Renovate` の依存更新 PR の場合:** `renovate/artifacts` のチェックが赤でないこと（理由は「防御層の全体像」の「依存の冷却期間 (Bun)」を参照）。
 
 一括確認には次のコマンドが使えます。
 

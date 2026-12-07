@@ -1,0 +1,6 @@
+[install]
+# 公開から 3 日 (259200 秒) を経ていない版を、版の解決の候補から外す (直接依存と推移的依存の両方)。
+# .github/renovate.json の minimumReleaseAge ("3 days") と同じ値にそろえ、
+# ルート・backend/・frontend/ の bunfig.toml を一緒に変える (Bun は実行するディレクトリの設定を読む)。
+# 公開直後の版を意図して入れる手順は docs/security/leak-prevention.md の「依存の冷却期間 (Bun)」にある。
+minimumReleaseAge = 259200
