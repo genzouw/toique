@@ -138,14 +138,61 @@ describe('POST /webhooks/stripe', () => {
       const target = await createTenant('free');
       const other = await createTenant('free');
       const subscriptionId = `sub_${randomUUID()}`;
+      const retrieve = currentStatus('active');
 
       await deliver('checkout.session.completed', {
         metadata: { tenantId: target.id },
         subscription: subscriptionId,
       });
 
+      expect(retrieve).toHaveBeenCalledWith(subscriptionId, undefined, {
+        timeout: 5000,
+        maxNetworkRetries: 0,
+      });
       expect(await billingState(target.id)).toEqual(pro(subscriptionId));
       expect(await billingState(other.id)).toEqual(FREE);
+    });
+
+    it.each(['canceled', 'unpaid', 'incomplete_expired'] as const)(
+      '現在の status が %s の契約の再送では、テナントを free のまま変えない',
+      async (status) => {
+        const target = await createTenant('free');
+        currentStatus(status);
+
+        await deliver('checkout.session.completed', {
+          metadata: { tenantId: target.id },
+          subscription: `sub_${randomUUID()}`,
+        });
+
+        expect(await billingState(target.id)).toEqual(FREE);
+      },
+    );
+
+    it('現在の status を取得できなければ 500 を返し、テナントを変えない', async () => {
+      const target = await createTenant('free');
+      vi.spyOn(stripe.subscriptions, 'retrieve').mockRejectedValue(
+        new Error('stripe unavailable'),
+      );
+      const payload = eventPayload('checkout.session.completed', {
+        metadata: { tenantId: target.id },
+        subscription: `sub_${randomUUID()}`,
+      });
+
+      const res = await post(payload, await sign(payload));
+
+      expect(res.status).toBe(500);
+      expect(await billingState(target.id)).toEqual(FREE);
+    });
+
+    it('テナントが存在しなければ、Stripe に照会せず 200 を返す', async () => {
+      const retrieve = currentStatus('active');
+
+      await deliver('checkout.session.completed', {
+        metadata: { tenantId: randomUUID() },
+        subscription: `sub_${randomUUID()}`,
+      });
+
+      expect(retrieve).not.toHaveBeenCalled();
     });
 
     it.each([
