@@ -295,6 +295,10 @@ fi
 # Run typecheck for changed workspaces
 changed_backend=$(git diff --cached --name-only -- 'backend/src/')
 changed_frontend=$(git diff --cached --name-only -- 'frontend/src/')
+# frontend の型検査は `tsc -b` の対象 (frontend/tsconfig*.json の include) と設定の変更でも実行する。
+# テストの実行条件は frontend/src/ のまま。
+changed_frontend_types=$(git diff --cached --name-only -- \
+  'frontend/src/' 'frontend/e2e/' 'frontend/functions/' 'frontend/*.config.ts' 'frontend/tsconfig*.json')
 
 if [ -n "$changed_backend" ]; then
   echo "🔍 Running backend typecheck..."
@@ -303,9 +307,12 @@ if [ -n "$changed_backend" ]; then
   npm run test --prefix backend
 fi
 
-if [ -n "$changed_frontend" ]; then
+if [ -n "$changed_frontend_types" ]; then
   echo "🔍 Running frontend typecheck..."
   npm run typecheck --prefix frontend
+fi
+
+if [ -n "$changed_frontend" ]; then
   echo "🧪 Running frontend tests..."
   npm run test --prefix frontend
 fi
