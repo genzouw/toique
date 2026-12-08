@@ -219,7 +219,7 @@ jobs:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
         env:
           POSTGRES_USER: toique
           POSTGRES_PASSWORD: toique
