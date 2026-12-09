@@ -3,7 +3,8 @@
   "dependencyDashboard": false,
   "extends": [
     "config:recommended",
-    "helpers:pinGitHubActionDigests"
+    "helpers:pinGitHubActionDigests",
+    "docker:pinDigests"
   ],
   "semanticCommits": "enabled",
   "semanticCommitScope": "deps",

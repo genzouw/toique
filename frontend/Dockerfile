@@ -7,7 +7,7 @@
 #
 # Bun バージョンは backend/Dockerfile および `.github/workflows/deploy.yml` の
 # `setup-bun` と揃える。
-FROM oven/bun:1.4.5-alpine AS base
+FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS base
 WORKDIR /app
 COPY frontend/package.json frontend/bun.lock ./
 RUN --mount=type=cache,target=/root/.bun,sharing=locked bun install --frozen-lockfile
