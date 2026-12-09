@@ -189,7 +189,8 @@
       "description": [
         "cdktf がバンドルする archiver 等の内部依存 (bundleDependencies) にある脆弱性は",
         "npm overrides でも上書きできず、更新 PR を作っても解決しない。",
-        "cdktf が同梱依存を更新するまで上流待ちのため対象外にする。"
+        "上流の terraform-cdk はアーカイブ済みで cdktf の修正版は出ないため対象外にする。",
+        "解消には cdktf からの移行が必要。"
       ],
       "matchFileNames": [
         "infra/**"
