@@ -1,4 +1,4 @@
-FROM google/cloud-sdk:alpine
+FROM google/cloud-sdk:alpine@sha256:d023d877b0c9dca91ca95c45ed72e2c504a2598b9deb737594eb942b7f075277
 
 # apk のバージョン固定 (DL3018) は .hadolint.yaml で抑止している。
 RUN apk add --no-cache postgresql-client tzdata

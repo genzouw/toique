@@ -1,6 +1,6 @@
 services:
   db:
-    image: public.ecr.aws/docker/library/postgres:18-alpine
+    image: public.ecr.aws/docker/library/postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
     environment:
       POSTGRES_USER: toique
       POSTGRES_PASSWORD: toique
@@ -24,7 +24,7 @@ services:
   # ローカル開発用 SMTP サーバ (受信専用) + Web UI でメール内容を確認
   # Web UI: http://localhost:8025
   mailpit:
-    image: axllent/mailpit:latest
+    image: axllent/mailpit:latest@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     ports:
       - '8025:8025' # Web UI
       - '1025:1025' # SMTP
