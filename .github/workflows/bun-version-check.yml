@@ -2,6 +2,7 @@ name: Bun version check
 
 # frontend/Dockerfile の FROM oven/bun タグを単一情報源とし、backend/Dockerfile
 # および各CI workflow の setup-bun (bun-version) との整合を検証する。
+# ダイジェスト固定のイメージはタグが使われないため、イメージ内の Bun の版も確かめる。
 # 参照: scripts/check-bun-version.sh, Issue #725
 on:
   push:

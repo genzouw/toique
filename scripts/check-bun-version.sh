@@ -7,6 +7,9 @@
 # Dependabot は Dockerfile の FROM タグしか検知しないため、CI workflow 側の
 # setup-bun バージョンを手作業で追随させる運用は追随漏れが再発しうる。
 # frontend/Dockerfile を唯一の正として、参照箇所全体の整合をCIで検証する。
+#
+# `タグ@sha256:...` の参照ではダイジェストがイメージを決め、タグは使われない。
+# タグの照合だけでは古いイメージを見逃すため、イメージ内の Bun の版も確かめる (docker が必要)。
 
 set -euo pipefail
 
@@ -28,5 +31,17 @@ if [[ "$found" != "$expected" ]]; then
   echo "backend/Dockerfile および .github/workflows/*.yml の bun-version を揃えてください。"
   exit 1
 fi
+
+refs=$(sed -nE 's|^FROM +(oven/bun:[^ ]+).*|\1|p' frontend/Dockerfile backend/Dockerfile | sort -u)
+
+for ref in $refs; do
+  actual=$(docker run --rm --network none "$ref" bun --version)
+  if [[ "$actual" != "$expected" ]]; then
+    echo "::error::bun version mismatch: ${ref} の中の Bun は ${actual} です (タグは ${expected})"
+    echo ""
+    echo "Dockerfile のタグを変えるときは、@sha256: のダイジェストも同じ版のものに更新してください。"
+    exit 1
+  fi
+done
 
 echo "Bun version OK (${expected} で統一されています)"
