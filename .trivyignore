@@ -3,44 +3,50 @@
 # 以下の CVE はすべて `cdktf` パッケージが bundleDependencies で同梱している
 # `archiver` → `archiver-utils` の transitive dep に由来する。`bundleDependencies`
 # は npm publish 時にパッケージ内へ同梱されるため、利用側 (本リポジトリ) の
-# npm overrides では上書きできず、cdktf 本体のリリースを待つ以外に解消手段がない。
+# npm overrides では上書きできない。
+# 上流の terraform-cdk はアーカイブ済みで cdktf の修正版は出ないため、解消には
+# cdktf からの移行が必要。
 #
 # 影響範囲は infra/ 配下の CDKTF synth/deploy 時のみ。本番ランタイムには
 # 含まれないため、悪用される攻撃面は実質的に存在しない。
-# cdktf が新しい archiver を取り込んだバージョンを公開し次第、本ファイルから
-# 該当 CVE を削除し、依存を更新する。
+#
+# 各行の exp は infra/osv-scanner.toml の effectiveUntil と同じ日にし、同時に再評価する。
 
 # minimatch (5.1.6 / 9.0.5): ReDoS via repeated wildcards / GLOBSTAR / extglobs
-CVE-2026-26996
-CVE-2026-27903
-CVE-2026-27904
+CVE-2026-26996 exp:2027-01-04
+CVE-2026-27903 exp:2027-01-04
+CVE-2026-27904 exp:2027-01-04
 
 # lodash (4.17.21): Prototype Pollution / Code Injection
-CVE-2026-4800
+CVE-2026-4800 exp:2027-01-04
 # lodash (4.17.21): Prototype Pollution via array path bypass in _.unset/_.omit
-CVE-2026-2950
-CVE-2025-13465
+CVE-2026-2950 exp:2027-01-04
+CVE-2025-13465 exp:2027-01-04
 
 # glob (10.4.5): CLI command injection (CLI は CDK 経由で実行されない)
-CVE-2025-64756
+CVE-2025-64756 exp:2027-01-04
 
 # brace-expansion (2.0.1): DoS via zero step value (e.g. `{1..2..0}`)
 # GitHub Code Scanning (Trivy) は同一脆弱性を CVE-2026-33750 として報告し続けて
 # いるため、CVE-2024-33750 と併記して両方の ID で抑制する。
-CVE-2024-33750
-CVE-2026-33750
+CVE-2024-33750 exp:2027-01-04
+CVE-2026-33750 exp:2027-01-04
 
 # brace-expansion (2.0.1): ReDoS via crafted brace patterns (fixed in 2.0.2)
-CVE-2025-5889
+CVE-2025-5889 exp:2027-01-04
 
 # brace-expansion (2.0.1): DoS via exponential-time complexity (fixed in 2.1.2)
-CVE-2026-13149
+CVE-2026-13149 exp:2027-01-04
 # brace-expansion (2.0.1): DoS via memory exhaustion in expand() (fixed in 2.1.3)
-CVE-2026-14257
+CVE-2026-14257 exp:2027-01-04
 # brace-expansion (2.0.1): DoS via unbounded intermediate arrays (fixed in 2.1.4)
-CVE-2026-69152
+CVE-2026-69152 exp:2027-01-04
+# brace-expansion (2.0.1): DoS via stack exhaustion (fixed in 2.1.5)
+CVE-2026-102276 exp:2027-01-04
+# brace-expansion (2.0.1): DoS via uncontrolled recursion (fixed in 2.1.6)
+CVE-2026-102278 exp:2027-01-04
 
 # cross-spawn (7.0.6): Windows でだけ成立する command / argument injection
-# exp は infra/osv-scanner.toml の除外の effectiveUntil と同じ日にし、同時に再評価する
 CVE-2026-137199 exp:2027-01-04
 CVE-2026-137198 exp:2027-01-04
+CVE-2026-137197 exp:2027-01-04
