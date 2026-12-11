@@ -40,8 +40,37 @@ fi
 
 echo "Latest backup: ${LATEST_BACKUP}"
 
-# バックアップファイルをダウンロード
 BACKUP_FILENAME=$(basename "${LATEST_BACKUP}")
+
+# 鮮度の検査
+# 復元できても古いファイルであれば、db-backup ジョブが止まっていることに気づけない。
+# backup.sh はファイル名に JST の日時を入れ、毎日 3:00 JST に起動するため、
+# 24 時間に余裕の 2 時間を足した値より古ければ失敗させる。
+MAX_BACKUP_AGE_HOURS=26
+if [[ ! "${BACKUP_FILENAME}" =~ _backup_([0-9]{8}_[0-9]{6})\.sql\.gz$ ]]; then
+  echo "Error: Cannot read the timestamp from ${BACKUP_FILENAME}."
+  exit 1
+fi
+BACKUP_TIMESTAMP="${BASH_REMATCH[1]}"
+# 形式が合うだけの存在しない日時（例: 20261399_999999）を弾く。
+# JST の日時として解析し、同じ書式へ戻した値が元と一致することを確かめる。
+# 解析できない場合と、繰り上がって別の日時になる場合のどちらも不一致として扱う。
+PARSED_TIMESTAMP=$(TZ=JST-9 date -d "${BACKUP_TIMESTAMP:0:4}-${BACKUP_TIMESTAMP:4:2}-${BACKUP_TIMESTAMP:6:2} ${BACKUP_TIMESTAMP:9:2}:${BACKUP_TIMESTAMP:11:2}:${BACKUP_TIMESTAMP:13:2}" +%Y%m%d_%H%M%S 2>/dev/null ||
+  TZ=JST-9 date -j -f %Y%m%d_%H%M%S "${BACKUP_TIMESTAMP}" +%Y%m%d_%H%M%S 2>/dev/null || true)
+if [ "${PARSED_TIMESTAMP}" != "${BACKUP_TIMESTAMP}" ]; then
+  echo "Error: ${BACKUP_FILENAME} has an invalid timestamp."
+  exit 1
+fi
+CUTOFF_EPOCH=$(($(date +%s) - MAX_BACKUP_AGE_HOURS * 3600))
+# 同じ書式の文字列にして比較する。エポック秒の指定は GNU date が -d @秒、BSD date が -r 秒。
+CUTOFF_TIMESTAMP=$(TZ=JST-9 date -d "@${CUTOFF_EPOCH}" +%Y%m%d_%H%M%S 2>/dev/null ||
+  TZ=JST-9 date -r "${CUTOFF_EPOCH}" +%Y%m%d_%H%M%S)
+if [[ "${BACKUP_TIMESTAMP}" < "${CUTOFF_TIMESTAMP}" ]]; then
+  echo "Error: Latest backup is older than ${MAX_BACKUP_AGE_HOURS} hours: ${BACKUP_FILENAME}. Check the db-backup job."
+  exit 1
+fi
+
+# バックアップファイルをダウンロード
 DOWNLOAD_PATH="/tmp/${BACKUP_FILENAME}"
 SQL_PATH="/tmp/${BACKUP_FILENAME%.gz}"
 RESTORE_SQL_PATH="${SQL_PATH}.restore"
