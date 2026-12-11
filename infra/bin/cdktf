@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# toique infra: CDKTF 実行ラッパースクリプト
+# toique infra: CDK Terrain (cdktn) 実行ラッパースクリプト
 #
-# 手動でも GitHub Actions でも同一のインタフェースで cdktf を呼び出すための
+# 手動でも GitHub Actions でも同一のインタフェースで cdktn を呼び出すための
 # 単一エントリポイント。実行方法・必須環境はヘルプ (`./bin/cdktf help`) を参照。
 
 set -euo pipefail
@@ -12,9 +12,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(dirname "${SCRIPT_DIR}")"
 cd "${INFRA_DIR}"
 
-# cdktf-cli のバージョンは @cdktf/provider-google が要求する cdktf ^0.21 系に合わせる。
+# cdktn-cli のバージョンは @cdktn/provider-google が要求する cdktn ^0.23 系に合わせる。
 # 環境変数で上書き可能にして将来のメジャー更新時の検証を簡単にする。
-readonly CDKTF_CLI_VERSION="${CDKTF_CLI_VERSION:-0.21}"
+readonly CDKTN_CLI_VERSION="${CDKTN_CLI_VERSION:-0.23}"
 
 usage() {
   cat <<'USAGE'
@@ -31,7 +31,7 @@ Subcommands:
   help                           このヘルプを表示
 
 必須環境:
-  - Node.js >= 20
+  - Node.js >= 20.16
   - infra/ で 'npm ci' 済み (node_modules が存在すること)
   - GCP 認証 (synth 以外で必須):
       * gcloud auth application-default login          ローカル開発
@@ -39,7 +39,7 @@ Subcommands:
       * Workload Identity Federation                    GitHub Actions
 
 環境変数:
-  CDKTF_CLI_VERSION   使用する cdktf-cli のバージョン (default: 0.21)
+  CDKTN_CLI_VERSION   使用する cdktn-cli のバージョン (default: 0.23)
 
 注意:
   - Terraform state は GCS バケット (環境変数 TF_STATE_BUCKET) で管理します。
@@ -55,7 +55,7 @@ abort() {
 
 require_npx() {
   command -v npx >/dev/null 2>&1 \
-    || abort "npx が見つかりません。Node.js >= 20 をインストールしてください。"
+    || abort "npx が見つかりません。Node.js >= 20.16 をインストールしてください。"
 }
 
 require_node_modules() {
@@ -79,8 +79,8 @@ require_gcp_auth() {
   - Workload Identity Federation (GitHub Actions)"
 }
 
-cdktf_run() {
-  npx --yes -p "cdktf-cli@${CDKTF_CLI_VERSION}" cdktf "$@"
+cdktn_run() {
+  npx --yes -p "cdktn-cli@${CDKTN_CLI_VERSION}" cdktn "$@"
 }
 
 main() {
@@ -95,7 +95,7 @@ main() {
       require_npx
       require_node_modules
       [[ "${subcommand}" != "synth" ]] && require_gcp_auth
-      cdktf_run "${subcommand}" "$@"
+      cdktn_run "${subcommand}" "$@"
       ;;
     *)
       echo "[error] 未対応のサブコマンド: ${subcommand}" >&2

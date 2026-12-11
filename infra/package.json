@@ -6,22 +6,22 @@
   "license": "MPL-2.0",
   "private": true,
   "scripts": {
-    "get": "cdktf get",
+    "get": "cdktn get",
     "build": "tsc",
-    "synth": "cdktf synth",
+    "synth": "cdktn synth",
     "compile": "tsc --pretty",
     "watch": "tsc -w",
     "test": "jest",
     "test:watch": "jest --watch",
-    "upgrade": "npm i cdktf@latest cdktf-cli@latest",
-    "upgrade:next": "npm i cdktf@next cdktf-cli@next"
+    "upgrade": "npm i cdktn@latest cdktn-cli@latest",
+    "upgrade:next": "npm i cdktn@next cdktn-cli@next"
   },
   "engines": {
-    "node": ">=20.9"
+    "node": ">=20.16"
   },
   "dependencies": {
-    "@cdktf/provider-google": "^16.12.1",
-    "cdktf": "^0.21.0",
+    "@cdktn/provider-google": "^18.0.0",
+    "cdktn": "^0.23.4",
     "constructs": "^10.6.0"
   },
   "devDependencies": {
