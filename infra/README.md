@@ -108,6 +108,10 @@ terraform init
 
 # 以降の `terraform import <リソースアドレス> <ID>` の左辺は、cdk.tf.json の論理 ID
 # （infra/main.ts の construct ID と同じ）で指定する。
+#
+# IAM member（4・5・6・7・8-iam）は、指定した member の binding が実在する場合だけ import する。
+# 実在しない binding を import すると `Cannot find binding` で失敗する。
+# 実在しないものは import を省き、`./bin/cdktf deploy` で新規に追加する。
 
 # 1. WIF Pool
 terraform import google_iam_workload_identity_pool.github-pool \
@@ -141,6 +145,7 @@ terraform import google_service_account_iam_member.github-deployer-backup-sa-use
   "projects/$GCP_PROJECT_ID/serviceAccounts/backup-job@$GCP_PROJECT_ID.iam.gserviceaccount.com roles/iam.serviceAccountUser serviceAccount:github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com"
 
 # 7. WIF → SA binding (principal:// で main branch subject に限定)
+#    既存が広い principalSet:// の binding だけの場合は、この import を省く（deploy で追加される）
 terraform import google_service_account_iam_member.github-deployer-wif-binding \
   "projects/$GCP_PROJECT_ID/serviceAccounts/github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com roles/iam.workloadIdentityUser principal://iam.googleapis.com/projects/$GCP_PROJECT_NUMBER/locations/global/workloadIdentityPools/github-pool/subject/repo:$GITHUB_REPOSITORY:ref:refs/heads/main"
 
@@ -164,6 +169,7 @@ cd ../../..
 import 後に `./bin/cdktf diff` を実行し、差分が以下の意図したものだけであることを確認してから `./bin/cdktf deploy` する:
 
 - `attribute_condition` の変更（広い → 厳格）
+- import を省いた IAM member の追加（厳格な `principal://` binding など、実在しなかったもの）
 - 既存の `principalSet://...attribute.repository_owner/...` 等の広い binding がある場合、それは Terraform 管理外なので diff には現れない（後述「広い binding の手動確認・削除」で対処）
 
 ### `./bin/cdktf deploy` 適用時の挙動と既存 Workflow への影響
