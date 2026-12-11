@@ -1,6 +1,6 @@
 # infra/
 
-CDKTF (TypeScript) で書かれた GCP インフラ定義。
+CDK Terrain (cdktn, TypeScript) で書かれた GCP インフラ定義。CDK Terrain は、アーカイブされた CDKTF のコミュニティ fork です。ラッパー `./bin/cdktf` と設定ファイル `cdktf.json`、出力先 `cdktf.out/` は、CDKTF の名前のままです。
 
 ## 管理対象リソース
 
@@ -16,18 +16,18 @@ CDKTF (TypeScript) で書かれた GCP インフラ定義。
 
 ## 必要な環境変数
 
-`cdktf synth` / `cdktf deploy` を実行する前に export しておく:
+`cdktn synth` / `cdktn deploy` を実行する前に export しておく:
 
 | 環境変数             | 用途                                                                                 | デフォルト           | 必須？                                               |
 | -------------------- | ------------------------------------------------------------------------------------ | -------------------- | ---------------------------------------------------- |
 | `GCP_PROJECT_ID`     | 対象 GCP プロジェクト ID                                                             | `example-project-id` | 任意 (apply 時に必要)                                |
-| `GCP_PROJECT_NUMBER` | WIF principal URL で利用するプロジェクト番号                                         | -                    | **必須** (未設定なら `cdktf synth` がエラーで落ちる) |
+| `GCP_PROJECT_NUMBER` | WIF principal URL で利用するプロジェクト番号                                         | -                    | **必須** (未設定なら `cdktn synth` がエラーで落ちる) |
 | `GCP_REGION`         | Cloud Run / GCS の region                                                            | `asia-northeast1`    | 任意                                                 |
-| `GITHUB_REPOSITORY`  | WIF が認可する `OWNER/REPO`                                                          | -                    | **必須** (未設定なら `cdktf synth` がエラーで落ちる) |
+| `GITHUB_REPOSITORY`  | WIF が認可する `OWNER/REPO`                                                          | -                    | **必須** (未設定なら `cdktn synth` がエラーで落ちる) |
 | `ARTIFACT_REPO`      | Artifact Registry リポジトリ名                                                       | `toique`             | 任意 (既定値以外を使う場合は import 手順でも必須)    |
-| `TF_STATE_BUCKET`    | Terraform state を保管する GCS バケット名 (Backend バケット、CDKTF 管理外で事前作成) | -                    | **必須** (未設定なら `cdktf synth` がエラーで落ちる) |
+| `TF_STATE_BUCKET`    | Terraform state を保管する GCS バケット名 (Backend バケット、CDKTF 管理外で事前作成) | -                    | **必須** (未設定なら `cdktn synth` がエラーで落ちる) |
 
-未設定の必須環境変数がある場合は `cdktf synth` が fail-fast でエラーになる。
+未設定の必須環境変数がある場合は `cdktn synth` が fail-fast でエラーになる。
 任意項目のみ未設定なら synth は可能だが、実行時に必要な値が不足すると apply 時に GCP 側でエラーになる。
 
 ## 通常運用
