@@ -121,13 +121,12 @@ terraform import google_iam_workload_identity_pool_provider.github-provider \
 terraform import google_service_account.github-deployer-sa \
   projects/$GCP_PROJECT_ID/serviceAccounts/github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com
 
-# 4. SA への各 role (4 件)
-for role in run-admin artifactregistry-writer secretmanager-secretAccessor iam-serviceAccountUser; do
+# 4. SA への各 role (3 件)
+for role in run-admin artifactregistry-writer secretmanager-secretAccessor; do
   case "$role" in
     run-admin) ROLE='roles/run.admin' ;;
     artifactregistry-writer) ROLE='roles/artifactregistry.writer' ;;
     secretmanager-secretAccessor) ROLE='roles/secretmanager.secretAccessor' ;;
-    iam-serviceAccountUser) ROLE='roles/iam.serviceAccountUser' ;;
   esac
   terraform import "google_project_iam_member.github-deployer-$role" \
     "$GCP_PROJECT_ID $ROLE serviceAccount:github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com"
