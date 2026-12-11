@@ -40,8 +40,28 @@ fi
 
 echo "Latest backup: ${LATEST_BACKUP}"
 
-# バックアップファイルをダウンロード
 BACKUP_FILENAME=$(basename "${LATEST_BACKUP}")
+
+# 鮮度の検査
+# 復元できても古いファイルであれば、db-backup ジョブが止まっていることに気づけない。
+# backup.sh はファイル名に JST の日時を入れ、毎日 3:00 JST に起動するため、
+# 24 時間に余裕の 2 時間を足した値より古ければ失敗させる。
+MAX_BACKUP_AGE_HOURS=26
+if [[ ! "${BACKUP_FILENAME}" =~ _backup_([0-9]{8}_[0-9]{6})\.sql\.gz$ ]]; then
+  echo "Error: Cannot read the timestamp from ${BACKUP_FILENAME}."
+  exit 1
+fi
+BACKUP_TIMESTAMP="${BASH_REMATCH[1]}"
+CUTOFF_EPOCH=$(($(date +%s) - MAX_BACKUP_AGE_HOURS * 3600))
+# 同じ書式の文字列にして比較する。エポック秒の指定は GNU date が -d @秒、BSD date が -r 秒。
+CUTOFF_TIMESTAMP=$(TZ=JST-9 date -d "@${CUTOFF_EPOCH}" +%Y%m%d_%H%M%S 2>/dev/null ||
+  TZ=JST-9 date -r "${CUTOFF_EPOCH}" +%Y%m%d_%H%M%S)
+if [[ "${BACKUP_TIMESTAMP}" < "${CUTOFF_TIMESTAMP}" ]]; then
+  echo "Error: Latest backup is older than ${MAX_BACKUP_AGE_HOURS} hours: ${BACKUP_FILENAME}. Check the db-backup job."
+  exit 1
+fi
+
+# バックアップファイルをダウンロード
 DOWNLOAD_PATH="/tmp/${BACKUP_FILENAME}"
 SQL_PATH="/tmp/${BACKUP_FILENAME%.gz}"
 RESTORE_SQL_PATH="${SQL_PATH}.restore"
