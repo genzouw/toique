@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -14,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 // backup/restore-test.sh は「バックアップが無い」「一覧取得に失敗した」
+// 「最新のバックアップが古い」
 // 「リストアの SQL が部分的に失敗した」のいずれも失敗として扱う必要がある。
 // これらは `|| true` や psql の ON_ERROR_STOP 未指定を戻すだけで、再び無言で
 // 成功扱いになる種類の退行であり、月次ジョブでしか表面化しない (#942)。
@@ -22,7 +24,12 @@ const SCRIPT_PATH = fileURLToPath(
   new URL('../backup/restore-test.sh', import.meta.url),
 );
 
-const BACKUP_NAME = 'toique_backup_20260101_000000.sql.gz';
+// backup.sh と同じ形式（JST の日時）で、指定した時間だけ前のファイル名を作る。
+function backupName(hoursAgo) {
+  const jst = new Date(Date.now() + (9 - hoursAgo) * 60 * 60 * 1000);
+  const [date, time] = jst.toISOString().slice(0, 19).split('T');
+  return `toique_backup_${date.replaceAll('-', '')}_${time.replaceAll(':', '')}.sql.gz`;
+}
 
 let workDir;
 let binDir;
@@ -52,7 +59,7 @@ beforeEach(() => {
     case "$FAKE_LS_MODE" in
       fail) echo "ERROR: 403 permission denied" >&2; exit 1 ;;
       empty) exit 0 ;;
-      *) echo "gs://bucket/${BACKUP_NAME}" ;;
+      *) echo "gs://bucket/$FAKE_BACKUP_NAME" ;;
     esac
     ;;
   cp) cp "$FAKE_DUMP" "$4" ;;
@@ -89,6 +96,7 @@ function runScript(env = {}) {
       POSTGRES_USER: 'user',
       POSTGRES_PASSWORD: 'password', // pragma: allowlist secret
       POSTGRES_DB: 'db',
+      FAKE_BACKUP_NAME: backupName(1),
       FAKE_DUMP: join(workDir, 'dump.sql.gz'),
       FAKE_PSQL_LOG: psqlLog,
       FAKE_PSQL_SQL: psqlSql,
@@ -108,6 +116,24 @@ describe('backup/restore-test.sh', () => {
     const result = runScript({ FAKE_LS_MODE: 'empty' });
     expect(result.status).toBe(1);
     expect(result.stdout).toContain('No backup files found');
+  });
+
+  it('最新のバックアップが 26 時間より古ければ、復元せずに exit 1 になる', () => {
+    const result = runScript({ FAKE_BACKUP_NAME: backupName(27) });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('older than 26 hours');
+    expect(existsSync(psqlLog)).toBe(false);
+  });
+
+  it('26 時間以内のバックアップは復元する', () => {
+    const result = runScript({ FAKE_BACKUP_NAME: backupName(25) });
+    expect(result.status).toBe(0);
+  });
+
+  it('ファイル名から日時を読めなければ exit 1 になる', () => {
+    const result = runScript({ FAKE_BACKUP_NAME: 'manual.sql.gz' });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('Cannot read the timestamp');
   });
 
   it('リストアの SQL が失敗したら非 0 で終了し、成功メッセージを出さない', () => {
