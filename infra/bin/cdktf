@@ -28,6 +28,7 @@ Subcommands:
   diff                           適用前の差分プレビュー
   deploy [--auto-approve]        変更を適用 (CI では --auto-approve を付与)
   destroy [--auto-approve]       リソースを削除
+  import [import options...]     既存リソースを取り込む (GCP 認証が必要)
   help                           このヘルプを表示
 
 必須環境:
@@ -91,7 +92,7 @@ main() {
     help|-h|--help)
       usage
       ;;
-    synth|diff|deploy|destroy)
+    synth|diff|deploy|destroy|import)
       require_npx
       require_node_modules
       [[ "${subcommand}" != "synth" ]] && require_gcp_auth
