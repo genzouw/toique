@@ -87,7 +87,11 @@ gcloud storage buckets update gs://$TF_STATE_BUCKET \
 
 ## 既存リソースの取り込み（初回のみ）
 
-WIF Pool / Provider / `github-deployer` SA は元々 gcloud で手動構築されていた。これらを CDKTF 管理下に取り込むには `./bin/cdktf import` を 1 回実行する必要がある。**未 import の状態で `./bin/cdktf deploy` すると「既存リソースが存在する」というエラーで失敗する。**
+WIF Pool / Provider / `github-deployer` SA は元々 gcloud で手動構築されていた。これらを CDKTN 管理下に取り込むには、`terraform import` を 1 回実行する必要がある。**未 import の状態で `./bin/cdktf deploy` すると「既存リソースが存在する」というエラーで失敗する。**
+
+`cdktn-cli`（`cdktf-cli` も同様）に `import` サブコマンドは無いため、`./bin/cdktf` は import を扱わない。`./bin/cdktf synth` で生成した Terraform JSON のディレクトリで、`terraform` を直接実行する。
+
+> **未検証**: 以下の手順は `cdktn-cli` のコマンド一覧とリソースの論理 ID（`infra/main.ts` の construct ID）から組み立てたもので、実機では未実行。初回の実行時はアドレスと ID を `terraform plan` で確かめる。
 
 ### import 手順
 
@@ -96,23 +100,26 @@ cd infra
 
 # 環境変数を export 済みの前提
 
+# 0. Terraform JSON を生成して、そのディレクトリで terraform を初期化する
+#    （スタック名は infra/main.ts の `new MyStack(app, 'toique-infra')`）
+./bin/cdktf synth
+cd cdktf.out/stacks/toique-infra
+terraform init
+
+# 以降の `terraform import <リソースアドレス> <ID>` の左辺は、cdk.tf.json の論理 ID
+# （infra/main.ts の construct ID と同じ）で指定する。
+
 # 1. WIF Pool
-./bin/cdktf import \
-  --resource-type google_iam_workload_identity_pool \
-  --resource-id projects/$GCP_PROJECT_ID/locations/global/workloadIdentityPools/github-pool \
-  --resource-name github-pool
+terraform import google_iam_workload_identity_pool.github-pool \
+  projects/$GCP_PROJECT_ID/locations/global/workloadIdentityPools/github-pool
 
 # 2. WIF Provider
-./bin/cdktf import \
-  --resource-type google_iam_workload_identity_pool_provider \
-  --resource-id projects/$GCP_PROJECT_ID/locations/global/workloadIdentityPools/github-pool/providers/github-provider \
-  --resource-name github-provider
+terraform import google_iam_workload_identity_pool_provider.github-provider \
+  projects/$GCP_PROJECT_ID/locations/global/workloadIdentityPools/github-pool/providers/github-provider
 
 # 3. github-deployer SA
-./bin/cdktf import \
-  --resource-type google_service_account \
-  --resource-id projects/$GCP_PROJECT_ID/serviceAccounts/github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com \
-  --resource-name github-deployer-sa
+terraform import google_service_account.github-deployer-sa \
+  projects/$GCP_PROJECT_ID/serviceAccounts/github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com
 
 # 4. SA への各 role (4 件)
 for role in run-admin artifactregistry-writer secretmanager-secretAccessor iam-serviceAccountUser; do
@@ -122,49 +129,37 @@ for role in run-admin artifactregistry-writer secretmanager-secretAccessor iam-s
     secretmanager-secretAccessor) ROLE='roles/secretmanager.secretAccessor' ;;
     iam-serviceAccountUser) ROLE='roles/iam.serviceAccountUser' ;;
   esac
-  ./bin/cdktf import \
-    --resource-type google_project_iam_member \
-    --resource-id "$GCP_PROJECT_ID $ROLE serviceAccount:github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com" \
-    --resource-name "github-deployer-$role"
+  terraform import "google_project_iam_member.github-deployer-$role" \
+    "$GCP_PROJECT_ID $ROLE serviceAccount:github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com"
 done
 
 # 5. runtime SA への SA User binding (Compute default SA)
-./bin/cdktf import \
-  --resource-type google_service_account_iam_member \
-  --resource-id "projects/$GCP_PROJECT_ID/serviceAccounts/$GCP_PROJECT_NUMBER-compute@developer.gserviceaccount.com roles/iam.serviceAccountUser serviceAccount:github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com" \
-  --resource-name github-deployer-compute-sa-user
+terraform import google_service_account_iam_member.github-deployer-compute-sa-user \
+  "projects/$GCP_PROJECT_ID/serviceAccounts/$GCP_PROJECT_NUMBER-compute@developer.gserviceaccount.com roles/iam.serviceAccountUser serviceAccount:github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com"
 
 # 6. runtime SA への SA User binding (backup-job)
-./bin/cdktf import \
-  --resource-type google_service_account_iam_member \
-  --resource-id "projects/$GCP_PROJECT_ID/serviceAccounts/backup-job@$GCP_PROJECT_ID.iam.gserviceaccount.com roles/iam.serviceAccountUser serviceAccount:github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com" \
-  --resource-name github-deployer-backup-sa-user
+terraform import google_service_account_iam_member.github-deployer-backup-sa-user \
+  "projects/$GCP_PROJECT_ID/serviceAccounts/backup-job@$GCP_PROJECT_ID.iam.gserviceaccount.com roles/iam.serviceAccountUser serviceAccount:github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com"
 
 # 7. WIF → SA binding (principal:// で main branch subject に限定)
-./bin/cdktf import \
-  --resource-type google_service_account_iam_member \
-  --resource-id "projects/$GCP_PROJECT_ID/serviceAccounts/github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com roles/iam.workloadIdentityUser principal://iam.googleapis.com/projects/$GCP_PROJECT_NUMBER/locations/global/workloadIdentityPools/github-pool/subject/repo:$GITHUB_REPOSITORY:ref:refs/heads/main" \
-  --resource-name github-deployer-wif-binding
+terraform import google_service_account_iam_member.github-deployer-wif-binding \
+  "projects/$GCP_PROJECT_ID/serviceAccounts/github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com roles/iam.workloadIdentityUser principal://iam.googleapis.com/projects/$GCP_PROJECT_NUMBER/locations/global/workloadIdentityPools/github-pool/subject/repo:$GITHUB_REPOSITORY:ref:refs/heads/main"
 
 # 8. Secret Manager シークレット本体 (1件)
 #    アプリ用 DATABASE_URL とは別の direct connection 用接続文字列。
 #    値の作成手順は docs/backup.md を参照。
-./bin/cdktf import \
-  --resource-type google_secret_manager_secret \
-  --resource-id "projects/$GCP_PROJECT_ID/secrets/BACKUP_DATABASE_URL" \
-  --resource-name "backup-secret-BACKUP_DATABASE_URL"
+terraform import "google_secret_manager_secret.backup-secret-BACKUP_DATABASE_URL" \
+  "projects/$GCP_PROJECT_ID/secrets/BACKUP_DATABASE_URL"
 
 # 8-iam. backup-job SA が BACKUP_DATABASE_URL を読めるようにする IAM binding
-./bin/cdktf import \
-  --resource-type google_secret_manager_secret_iam_member \
-  --resource-id "projects/$GCP_PROJECT_ID/secrets/BACKUP_DATABASE_URL roles/secretmanager.secretAccessor serviceAccount:backup-job@$GCP_PROJECT_ID.iam.gserviceaccount.com" \
-  --resource-name "backup-sa-secret-BACKUP_DATABASE_URL"
+terraform import "google_secret_manager_secret_iam_member.backup-sa-secret-BACKUP_DATABASE_URL" \
+  "projects/$GCP_PROJECT_ID/secrets/BACKUP_DATABASE_URL roles/secretmanager.secretAccessor serviceAccount:backup-job@$GCP_PROJECT_ID.iam.gserviceaccount.com"
 
 # 9. Artifact Registry リポジトリ
-./bin/cdktf import \
-  --resource-type google_artifact_registry_repository \
-  --resource-id "projects/$GCP_PROJECT_ID/locations/$GCP_REGION/repositories/${ARTIFACT_REPO:-toique}" \
-  --resource-name "artifact-repo"
+terraform import google_artifact_registry_repository.artifact-repo \
+  "projects/$GCP_PROJECT_ID/locations/$GCP_REGION/repositories/${ARTIFACT_REPO:-toique}"
+
+cd ../../..
 ```
 
 import 後に `./bin/cdktf diff` を実行し、差分が以下の意図したものだけであることを確認してから `./bin/cdktf deploy` する:
