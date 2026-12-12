@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { inspect } from 'node:util';
+import { DrizzleQueryError } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
+import postgres from 'postgres';
 import { applyErrorHandlers } from './error-handlers.js';
 
 describe('applyErrorHandlers', () => {
@@ -76,6 +79,33 @@ describe('applyErrorHandlers', () => {
       });
       expect((context as { err: Error }).err).toBeInstanceOf(Error);
       expect((context as { err: Error }).err.message).toBe('boom');
+    });
+
+    it('logs a failed query without its parameter values', async () => {
+      const app = new Hono();
+      app.post('/api/v1/line-channels', () => {
+        throw new DrizzleQueryError(
+          'insert into "line_channels" ("channel_secret") values ($1)',
+          ['SECRET_MARKER_error_handlers'],
+          new postgres.PostgresError({
+            code: '23505',
+            constraint_name: 'line_channels_channel_id_unique',
+          }),
+        );
+      });
+      applyErrorHandlers(app);
+
+      const res = await app.request('/api/v1/line-channels', {
+        method: 'POST',
+      });
+
+      expect(res.status).toBe(500);
+      const output = inspect(errorSpy.mock.calls, {
+        depth: null,
+        showHidden: true,
+      });
+      expect(output).not.toContain('SECRET_MARKER_error_handlers');
+      expect(output).toContain('line_channels_channel_id_unique');
     });
   });
 });
