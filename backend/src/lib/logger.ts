@@ -22,7 +22,7 @@ class RedactedQueryError extends Error {
         if (typeof value === 'string') Object.assign(this, { [field]: value });
       }
     }
-    // 元の stack の先頭（params を含むメッセージ）だけを置き換え、クエリを発行した箇所のフレームを残す。
+    // 元の stack の先頭（params を含むメッセージ）だけを置き換え、クエリが失敗した箇所のフレームを残す。
     // 先頭が想定と違う形なら、この Error 自身の stack を使う。
     const header = `${source.name}: ${source.message}`;
     if (source.stack?.startsWith(header)) {
