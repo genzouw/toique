@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
+import { APIError } from 'better-auth/api';
 import { DrizzleQueryError, eq } from 'drizzle-orm';
 import postgres from 'postgres';
 import db from '../db.js';
@@ -129,6 +130,36 @@ describe('logger', () => {
       expect(output).not.toContain('evil.js');
       expect(output).toContain('22P02');
     }
+  });
+
+  it('drops values from a query error wrapped as the cause of another error', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const queryError = queryErrorWithSecrets();
+    // better-auth がセッション取得の失敗を投げ直す形
+    const apiError = APIError.from(
+      'INTERNAL_SERVER_ERROR',
+      { code: 'FAILED_TO_GET_SESSION', message: 'Failed to get session' },
+      { cause: queryError },
+    );
+
+    logger.error('Unhandled exception', {
+      err: new Error('outer', { cause: apiError }),
+    });
+
+    const output = printed(spy);
+    expect(output).not.toContain(CREDENTIAL);
+    expect(output).not.toContain(TOKEN);
+    expect(output).toContain('Failed to get session');
+    expect(output).toContain('INTERNAL_SERVER_ERROR');
+    expect(output).toContain('22P02');
+    expect(apiError.cause).toBe(queryError);
+  });
+
+  it('passes through an error whose cause needs no redaction', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const err = new Error('outer', { cause: new Error('inner') });
+    logger.error(err);
+    expect(spy.mock.calls[0]![0]).toBe(err);
   });
 
   it('does not throw when the cause of a query error is not an object', () => {

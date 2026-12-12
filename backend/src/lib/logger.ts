@@ -38,13 +38,33 @@ function isTraversable(value: unknown): value is object {
   return proto === Object.prototype || proto === null;
 }
 
-// 呼び出し元の値は書き換えない。プレーンなオブジェクトと配列は複製しながら中をたどる
+// better-auth の APIError のように、別の Error が DrizzleQueryError を cause に包むことがある。
+// cause を整形した場合だけ、message・name・stack と列挙できるプロパティを引き継いだ Error に置き換える
+function redactCause(error: Error, ancestors: Set<object>): Error {
+  const cause = redact(error.cause, ancestors);
+  if (cause === error.cause) return error;
+  // Bun は stack にフレームが無いと Error を作った位置を表示するため、位置を記録せずに作る。
+  // APIError は stack を持たないので、記録すると logger.ts が発生箇所に見える
+  const { stackTraceLimit } = Error;
+  Error.stackTraceLimit = 0;
+  const copy = new Error(error.message, { cause });
+  Error.stackTraceLimit = stackTraceLimit;
+  copy.name = error.name;
+  if (error.stack) copy.stack = error.stack;
+  for (const [key, item] of Object.entries(error)) {
+    Object.assign(copy, { [key]: redact(item, ancestors) });
+  }
+  return copy;
+}
+
+// 呼び出し元の値は書き換えない。プレーンなオブジェクト・配列・Error の cause は複製しながら中をたどる
 function redact(value: unknown, ancestors: Set<object>): unknown {
   if (value instanceof DrizzleQueryError) return new RedactedQueryError(value);
-  if (!isTraversable(value)) return value;
+  if (!(value instanceof Error) && !isTraversable(value)) return value;
   if (ancestors.has(value)) return '[Circular]';
   ancestors.add(value);
   try {
+    if (value instanceof Error) return redactCause(value, ancestors);
     if (Array.isArray(value)) {
       return value.map((item: unknown) => redact(item, ancestors));
     }
