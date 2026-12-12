@@ -55,7 +55,8 @@ app.post('/:channelId', lineSignature, async (c) => {
   // Cloud Run のリクエストベースの課金では、CPU はリクエストの処理中にしか割り当てられない。
   // 応答の後に回した DB への保存と LINE への返信は止まるか失われるため、応答の前に処理を終える。
   // イベントごとの失敗は processEvents 内で捕捉してログに残し、200 を返す。
-  // LINE の Webhook の再送は 2xx 以外を返したときに起きるため、失敗したイベントは再送されない。
+  // LINE は 2 秒以内の応答を求める。超えると 200 を返しても失敗扱いになり、
+  // 再送を有効にしたチャネルには同じイベントが再び届きうる。
   await processEvents(channel, payload.events);
 
   return c.json({ ok: true });
