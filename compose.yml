@@ -24,7 +24,7 @@ services:
   # ローカル開発用 SMTP サーバ (受信専用) + Web UI でメール内容を確認
   # Web UI: http://localhost:8025
   mailpit:
-    image: axllent/mailpit:latest@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    image: axllent/mailpit:latest@sha256:e8e223dffcee725fc0e54371980e4c640a8994bcc38426a381f71988ef0749ec
     ports:
       - '8025:8025' # Web UI
       - '1025:1025' # SMTP
