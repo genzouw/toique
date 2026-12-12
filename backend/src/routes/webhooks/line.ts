@@ -52,12 +52,11 @@ app.post('/:channelId', lineSignature, async (c) => {
   }
   const payload = result.data as LineWebhookPayload;
 
-  // 3秒ルール対策: 即座に200返却し、処理は非同期化。
-  // イベントごとの失敗は processEvents 内で捕捉してログに残すため、完了は待たない。
-  // 意図した投げっぱなしであることを void で明示する（no-misused-promises / no-floating-promises）。
-  queueMicrotask(() => {
-    void processEvents(channel, payload.events);
-  });
+  // Cloud Run のリクエストベースの課金では、CPU はリクエストの処理中にしか割り当てられない。
+  // 応答の後に回した DB への保存と LINE への返信は止まるか失われるため、応答の前に処理を終える。
+  // イベントごとの失敗は processEvents 内で捕捉してログに残し、200 を返す。
+  // LINE の Webhook の再送は 2xx 以外を返したときに起きるため、失敗したイベントは再送されない。
+  await processEvents(channel, payload.events);
 
   return c.json({ ok: true });
 });
