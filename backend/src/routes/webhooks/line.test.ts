@@ -91,7 +91,9 @@ describe('Line Webhook Route', () => {
     const errorSpy = vi
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
-    vi.spyOn(eventHandler, 'handleLineEvent').mockRejectedValue(
+    // ファイル先頭の import の形に依存せず、モックされたハンドラを取得する
+    const { handleLineEvent } = await import('../../lib/line/event-handler.js');
+    vi.mocked(handleLineEvent).mockRejectedValueOnce(
       new DrizzleQueryError(
         'insert into "inbound_messages" ("text") values ($1)',
         ['SECRET_MARKER_line_webhook'],
