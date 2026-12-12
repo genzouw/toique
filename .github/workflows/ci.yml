@@ -71,8 +71,10 @@ jobs:
     name: Migrations (index ops safety lint)
     needs: changes
     # changes ジョブが failure になっても本ジョブは走らせる (フォールバックで全件実行)。
-    # always() を挟まないと needs 失敗時に GitHub Actions の暗黙ガードで SKIPPED になる。
-    if: always() && (github.event_name == 'push' || needs.changes.result != 'success' || needs.changes.outputs.migrations == 'true')
+    # 状態関数を挟まないと needs 失敗時に GitHub Actions の暗黙ガードで SKIPPED になる。
+    # always() でなく !cancelled() にするのは、concurrency で取り消された実行で走り続けないようにするため。
+    # 走り続けると、後の実行はその完了を待ってから始まり、CI gate の完了も遅れる。
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.changes.result != 'success' || needs.changes.outputs.migrations == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Harden Runner
@@ -168,8 +170,8 @@ jobs:
     name: Frontend E2E (CSP smoke)
     needs: changes
     # changes ジョブが failure になっても本ジョブは走らせる (フォールバックで全件実行)。
-    # always() を挟まないと needs 失敗時に GitHub Actions の暗黙ガードで SKIPPED になる。
-    if: always() && (github.event_name == 'push' || needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true')
+    # always() でなく !cancelled() にする理由は migrations-lint と同じ。
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true') }}
     runs-on: ubuntu-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -310,3 +312,54 @@ jobs:
             echo '::error::production image exited after startup'
             exit 1
           fi
+
+  ci-gate:
+    # 全ジョブの結果を 1 件にまとめる集約ジョブ。ブランチ保護の必須チェックには個々のジョブでなくこれを指定し、
+    # ジョブ名やパスフィルタを変えても必須チェックの設定を変えずに済むようにする。
+    # ジョブを追加したら needs にも追加する。パスフィルタでスキップされうるジョブなら $filter にも追加する。
+    # always() でないと、needs の失敗・取り消し時に本ジョブがスキップされ、必須チェックとして合格扱いになる。
+    name: CI gate
+    needs:
+      - changes
+      - migrations-lint
+      - scripts-test
+      - frontend
+      - frontend-e2e
+      - backend
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      # success 以外で許すのは、pull_request でパスフィルタの結果が明示的に 'false' のためにスキップされたジョブだけ。
+      # push では全ジョブを実行するため、スキップがあれば失敗にする。
+      - name: Verify job results
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS_JSON"
+          jq -e --arg event "$EVENT_NAME" '
+            . as $n
+            | {
+                "migrations-lint": "migrations",
+                "frontend": "frontend",
+                "frontend-e2e": "frontend",
+                "backend": "backend"
+              } as $filter
+            | all(
+                to_entries[];
+                .value.result == "success"
+                or (
+                  .value.result == "skipped"
+                  and $event == "pull_request"
+                  and $n.changes.result == "success"
+                  and $filter[.key] != null
+                  and $n.changes.outputs[$filter[.key]] == "false"
+                )
+              )
+          ' <<<"$NEEDS_JSON"
