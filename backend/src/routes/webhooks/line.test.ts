@@ -27,7 +27,12 @@ function replyTokenOf(event: unknown): string | undefined {
 }
 
 async function postEvents(
-  events: Array<{ replyToken: string }>,
+  events: Array<{
+    replyToken: string;
+    type?: string;
+    webhookEventId?: string;
+    deliveryContext?: { isRedelivery: boolean };
+  }>,
 ): Promise<Response> {
   const body = JSON.stringify({ destination: 'Utest', events });
   // ルーターが :channelId を受け取れるよう、ラッパーの Hono アプリにマウントする
@@ -129,6 +134,29 @@ describe('Line Webhook Route', () => {
     expect(errorSpy).toHaveBeenCalledWith(
       '[line-webhook] event handling failed',
       expect.any(Error),
+    );
+  });
+
+  it('skips a redelivered event, logs it, and handles the rest', async () => {
+    const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+
+    const res = await postEvents([
+      {
+        replyToken: 'token-1',
+        type: 'message',
+        webhookEventId: 'event-1',
+        deliveryContext: { isRedelivery: true },
+      },
+      { replyToken: 'token-2', deliveryContext: { isRedelivery: false } },
+    ]);
+
+    expect(res.status).toBe(200);
+    expect(
+      handleLineEventMock.mock.calls.map(([, event]) => replyTokenOf(event)),
+    ).toEqual(['token-2']);
+    expect(warnSpy).toHaveBeenCalledWith(
+      '[line-webhook] skipped redelivered event',
+      { channelId: 'test-channel', webhookEventId: 'event-1', type: 'message' },
     );
   });
 });
