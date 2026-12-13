@@ -59,8 +59,12 @@ export type FormSchema = z.infer<typeof FormSchemaDef>;
 // 保存済みのスキーマを読む parseFormSchema には掛けない。行き先の欠けたフォームが既に保存されていても、
 // CSV エクスポートは読めるままにし、エンジンはそのステップに来たセッションを中断して扱う。
 export const FormSchemaInput = FormSchemaDef.superRefine((data, ctx) => {
-  // FormSchemaDef の refine は in で判定するため、'constructor' などの継承したプロパティ名を通してしまう
-  if (!Object.hasOwn(data.steps, data.startStep)) {
+  // FormSchemaDef の refine は in で判定するため、'constructor' などの継承したプロパティ名を通してしまう。
+  // in で落ちる値は FormSchemaDef の refine が報告済みなので、in を通る継承プロパティ名だけを足す
+  if (
+    data.startStep in data.steps &&
+    !Object.hasOwn(data.steps, data.startStep)
+  ) {
     ctx.addIssue({
       code: 'custom',
       message: 'startStep must exist in steps',
