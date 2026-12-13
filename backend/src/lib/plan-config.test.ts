@@ -18,7 +18,7 @@ describe('plan-config', () => {
       lineChannels: 5,
       forms: -1,
       submissionsPerMonth: 3000,
-      members: 5,
+      members: 1,
     });
   });
 

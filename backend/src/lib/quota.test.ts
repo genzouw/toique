@@ -73,7 +73,7 @@ describe('getTenantUsage with unlimited option', () => {
     expect(usage.forms.limit).toBe(-1);
     expect(usage.lineChannels.limit).toBe(5);
     expect(usage.submissionsPerMonth.limit).toBe(3000);
-    expect(usage.members.limit).toBe(5);
+    expect(usage.members.limit).toBe(1);
     expect(db.execute).toHaveBeenCalledTimes(1);
   });
 

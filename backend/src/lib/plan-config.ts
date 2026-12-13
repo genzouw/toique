@@ -7,9 +7,10 @@ export type PlanLimits = {
   members: number;
 };
 
+// members はメンバーを招待する経路が無いため、どのプランも 1 とする
 export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
   free: { lineChannels: 1, forms: 3, submissionsPerMonth: 100, members: 1 },
-  pro: { lineChannels: 5, forms: -1, submissionsPerMonth: 3000, members: 5 },
+  pro: { lineChannels: 5, forms: -1, submissionsPerMonth: 3000, members: 1 },
 };
 
 export const PLAN_LABELS: Record<PlanId, string> = {
