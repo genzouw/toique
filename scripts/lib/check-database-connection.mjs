@@ -9,7 +9,8 @@
 //
 // 終了コード:
 //   0: 接続して `select 1` を実行できた
-//   3: 接続できなかった (DB が起動していない、認証に失敗したなど)。理由を標準エラーへ出す
+//   3: 接続できなかった (DB が起動していない、認証に失敗した、`select 1` が期限内に終わらない
+//      など)。理由を標準エラーへ出す
 //   4: <dir>/package.json の依存に postgres が無い。接続を確かめる手段が無いため、
 //      DATABASE_URL を見ずに返す (scripts/apply-template.sh の適用先で、backend が
 //      別のドライバを使う、または DB を使わない場合)
@@ -59,7 +60,13 @@ const { default: postgres } = await import(
   pathToFileURL(require.resolve('postgres')).href
 );
 
-const sql = postgres(databaseUrl, { connect_timeout: 3, max: 1 });
+// connect_timeout が制限するのは接続の確立までで、その後に DB が応答しなくなった場合は
+// query_timeout で打ち切る (postgres 4.1.0 以降。それより前の版では無視される)
+const sql = postgres(databaseUrl, {
+  connect_timeout: 3,
+  query_timeout: 3,
+  max: 1,
+});
 try {
   await sql`select 1`;
 } catch (error) {

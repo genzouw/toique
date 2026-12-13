@@ -72,7 +72,7 @@ describe('check-database-connection.mjs', () => {
     rmSync(moduleDir, { recursive: true, force: true });
   });
 
-  it('select 1 が成功したら 0 を返し、接続を閉じる', () => {
+  it('select 1 が成功したら 0 を返し、接続を閉じる。接続と問い合わせには期限を付ける', () => {
     installFakePostgres(moduleDir, { query: 'return [{ "?column?": 1 }];' });
 
     const result = runCheck([moduleDir]);
@@ -81,7 +81,7 @@ describe('check-database-connection.mjs', () => {
     expect(JSON.parse(result.stdout.trim())).toEqual({
       ended: true,
       url: DATABASE_URL,
-      options: { connect_timeout: 3, max: 1 },
+      options: { connect_timeout: 3, query_timeout: 3, max: 1 },
     });
   });
 
