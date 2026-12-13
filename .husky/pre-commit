@@ -6,21 +6,15 @@ set -e
 bun x lint-staged
 
 # --- Security: Prevent committing sensitive file paths ---
-# 以下のパターンにマッチするファイル名が含まれている場合はコミットを拒否する。
+# 禁止パスに当たるファイル名が含まれている場合はコミットを拒否する。
+# 判定の正規表現は scripts/lib/forbidden-paths.sh にあり、.husky/pre-push・
+# CI (forbidden-paths.yml)・VS Code の保存時チェックと共有している。
 # `--diff-filter=d` で「削除 (Deleted)」を除外: リスクは「機密ファイルがリポジトリに
 # 含まれること」なので、すでにコミットされてしまった機密ファイルを `git rm` で
 # 削除しようとした際にこのチェックでブロックされないようにする。
-# `.env.example` 等のテンプレート（機密値を含まない雛形）や `.secretlintrc.json`
-# （ファイル名に "secret" を含むだけの正当な設定ファイル）は正当にコミットされるため、
-# 2 段目の `grep -Ev` で明示的に許可リスト化して誤検知を防ぐ（CI 側 forbidden-paths.yml と揃える）。
-# `(^|/)\.env.*` はパス区切り直後がドット始まりのファイル（`.env` `.env.local` `.envrc` 等）
-# しか拾わず、`config.env` のようなドット始まりでない env ファイルを見逃す
-# （lint-staged 側の `**/*.env` `**/*.env.*` は拾ってしまうため非対称になっていた）。
-# `.tfstate(\..*)?` と同じ形の非アンカー代替 `.*\.env(\..*)?` を足して揃える。
-FORBIDDEN_FILES=$(git diff --cached --name-only --diff-filter=d \
-  | grep -E '((^|/)\.env.*|.*\.env(\..*)?|\.cursor/.*|\.claude/.*|\.aider.*|\.windsurf/.*|\.jules/.*|\.Jules/.*|.*credentials.*\.json|.*secret.*\.json|.*\.pem|.*\.key|.*\.p12|.*\.p8|.*\.keystore|.*\.jks|.*_rsa|.*_ed25519|.*_ecdsa|.*\.sqlite|.*\.db|.*\.log|\.npmrc|\.netrc|.*\.tfstate(\..*)?|(^|/)cdktf\.out(/.*)?|(^|/)\.terraform(/.*)?|(^|/)(pr[_-]body|pr[_-]description|issue[_-]body|commit[_-]msg)[^/]*\.(txt|md)|.*\.(http|rest|patch|diff|local))$' \
-  | grep -Ev '(^|/)(\.env\.(example|sample|template|dist)|\.secretlintrc\.json)$' \
-  || true)
+# shellcheck source=SCRIPTDIR/../scripts/lib/forbidden-paths.sh
+. "$(dirname "$0")/../scripts/lib/forbidden-paths.sh"
+FORBIDDEN_FILES=$(git diff --cached --name-only --diff-filter=d | filter_forbidden_paths)
 
 if [ -n "$FORBIDDEN_FILES" ]; then
   echo "🚨 [Security Error] The following sensitive files are staged for commit:"
@@ -293,6 +287,9 @@ if [ -n "$changed_workflows" ]; then
 fi
 
 # Run typecheck for changed workspaces
+# 各ワークスペースのスクリプトは `(cd <dir> && bun run <script>)` で実行する。
+# `bun --cwd <dir> run <script>` は bun 1.4.5 で bun run の使い方を表示するだけで
+# スクリプトを実行せず、終了コード 0 を返すため、検査が黙って飛ばされる。
 changed_backend=$(git diff --cached --name-only -- 'backend/src/')
 changed_frontend=$(git diff --cached --name-only -- 'frontend/src/')
 # frontend の型検査は `tsc -b` の対象 (frontend/tsconfig*.json の include) と設定の変更でも実行する。
@@ -302,17 +299,58 @@ changed_frontend_types=$(git diff --cached --name-only -- \
 
 if [ -n "$changed_backend" ]; then
   echo "🔍 Running backend typecheck..."
-  npm run typecheck --prefix backend
-  echo "🧪 Running backend tests..."
-  npm run test --prefix backend
+  (cd backend && bun run typecheck)
+
+  # backend のテストの多くは実 DB に接続する (backend/src/db.ts が DATABASE_URL を読む)。
+  # DATABASE_URL を export していない開発者もコミットできるよう、未設定なら
+  # .env.example の値 (compose.yml の db サービスへホストから繋ぐ URL) を使う。
+  if [ -z "${DATABASE_URL:-}" ]; then
+    DATABASE_URL=$(sed -n 's/^DATABASE_URL=//p' .env.example)
+    if [ -z "$DATABASE_URL" ]; then
+      echo "🚨 DATABASE_URL is not set and .env.example has no DATABASE_URL line. Cannot decide where backend tests connect."
+      exit 1
+    fi
+    export DATABASE_URL
+  fi
+
+  # DB が起動していなければテストだけを飛ばす (CI の backend ジョブが DB 付きで必ず実行する)。
+  # 型検査と、上の秘密情報・禁止ファイルの検査は飛ばさない。--no-verify でフックごと
+  # 回避されると、それらの検査も一緒に飛ぶため。
+  # 接続できないこと (終了コード 3) と、確認自体を実行できないこと (それ以外) を分け、
+  # 後者は「DB なし」に紛れさせずにコミットを止める。
+  db_probe_rc=0
+  # shellcheck disable=SC2016 # JavaScript のテンプレートリテラルであり、シェルには展開させない
+  db_probe_error=$(cd backend && bun -e '
+import postgres from "postgres";
+const sql = postgres(process.env.DATABASE_URL, { connect_timeout: 3, max: 1 });
+try {
+  await sql`select 1`;
+} catch (error) {
+  console.error([error.code, error.message].filter(Boolean).join(": "));
+  process.exit(3);
+}
+await sql.end({ timeout: 1 });
+' 2>&1 >/dev/null) || db_probe_rc=$?
+
+  if [ "$db_probe_rc" -eq 0 ]; then
+    echo "🧪 Running backend tests..."
+    (cd backend && bun run test)
+  elif [ "$db_probe_rc" -eq 3 ]; then
+    echo "⚠️  Skipping backend tests: cannot connect to the database ($db_probe_error). CI runs them."
+    echo "   To run them locally: start the database with docker compose up -d db and check DATABASE_URL"
+  else
+    echo "🚨 Failed to check the database connection for backend tests (exit $db_probe_rc):"
+    echo "$db_probe_error"
+    exit "$db_probe_rc"
+  fi
 fi
 
 if [ -n "$changed_frontend_types" ]; then
   echo "🔍 Running frontend typecheck..."
-  npm run typecheck --prefix frontend
+  (cd frontend && bun run typecheck)
 fi
 
 if [ -n "$changed_frontend" ]; then
   echo "🧪 Running frontend tests..."
-  npm run test --prefix frontend
+  (cd frontend && bun run test)
 fi

@@ -8,8 +8,9 @@
 // package.json 側のパターンは秘匿ファイルの命名慣習を広く拾うため、意図的に
 // コミットされるテンプレート/設定ファイルも誤検知する（`.env.example` は
 // `**/.env.*` に、`.secretlintrc.json` は `**/*secret*.json` にマッチしてしまう）。
-// `.husky/pre-commit` と `.github/workflows/forbidden-paths.yml` は同種の誤検知を
-// 許可リストの正規表現で除外しており、ここも揃える（3ゲートの許可リストは同期させる）。
+// `.husky/pre-commit`・`.husky/pre-push`・`.github/workflows/forbidden-paths.yml` は
+// 同種の誤検知を scripts/lib/forbidden-paths.sh の ALLOWED_PATH_PATTERN で除外しており、
+// ここも揃える（許可リストを変えるときは両方を直す）。
 const SAFE_FILE_PATTERNS = [
   /(^|\/)\.env\.(example|sample|template|dist)$/,
   /(^|\/)\.secretlintrc\.json$/,
