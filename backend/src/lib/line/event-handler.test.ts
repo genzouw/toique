@@ -588,8 +588,15 @@ describe('handleLineEvent', () => {
     const lineUser = await seedSessionAtFirstStep(channel.id);
     const formB = await seedFormB(channel.id);
     completeActiveSessionRightAfterRead();
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
 
     await handleLineEvent(channel, textEvent('wh-trigger-b', 'form B'));
+
+    // 新しいフォームを始めたので、打ち切ったとは残さない
+    expect(info).not.toHaveBeenCalledWith(
+      '[line-webhook] skipped input superseded by a concurrent input',
+      expect.anything(),
+    );
 
     const sessions = await db
       .select()
@@ -625,7 +632,19 @@ describe('handleLineEvent', () => {
       });
     });
 
+    const [sA] = await db
+      .select()
+      .from(lineSessions)
+      .where(eq(lineSessions.lineUserId, lineUser.id));
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
+
     await handleLineEvent(channel, textEvent('wh-trigger-b-2', 'form B'));
+
+    // 返信しなかった理由を後から追えるよう、打ち切ったことを残す
+    expect(info).toHaveBeenCalledWith(
+      '[line-webhook] skipped input superseded by a concurrent input',
+      { lineUserId: lineUser.id, sessionId: sA!.id, reason: 'trigger' },
+    );
 
     const [sB] = await db
       .select()
@@ -637,6 +656,35 @@ describe('handleLineEvent', () => {
         ),
       );
     expect(sB?.answers).toEqual({ kept: 'yes' });
+
+    const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
+    expect(fetchMock).toHaveBeenCalledTimes(0);
+  });
+
+  it('does not reply to a cancellation if a concurrent answer completed the active session first', async () => {
+    const channel = await getTestChannel();
+    const lineUser = await seedSessionAtFirstStep(channel.id);
+    const [sA] = await db
+      .select()
+      .from(lineSessions)
+      .where(eq(lineSessions.lineUserId, lineUser.id));
+    completeActiveSessionRightAfterRead();
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
+
+    await handleLineEvent(channel, textEvent('wh-cancel-late', 'キャンセル'));
+
+    // 確定したセッションを abandoned で上書きしない
+    const [session] = await db
+      .select()
+      .from(lineSessions)
+      .where(eq(lineSessions.id, sA!.id));
+    expect(session!.status).toBe('completed');
+
+    // 返信しなかった理由を後から追えるよう、打ち切ったことを残す
+    expect(info).toHaveBeenCalledWith(
+      '[line-webhook] skipped input superseded by a concurrent input',
+      { lineUserId: lineUser.id, sessionId: sA!.id, reason: 'cancel' },
+    );
 
     const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
     expect(fetchMock).toHaveBeenCalledTimes(0);

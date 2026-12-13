@@ -96,6 +96,22 @@ async function abandonSession(sessionId: string): Promise<boolean> {
   return abandoned.length > 0;
 }
 
+/**
+ * 並行した別の入力に先を越されたため、この入力では返信もせずに処理を打ち切ったことをログに残す。
+ * 返信が無いことを後から追えるようにするため。LINE のユーザー ID は残さない。
+ */
+function logSupersededInput(
+  lineUserRowId: string,
+  sessionId: string,
+  reason: 'cancel' | 'trigger',
+): void {
+  logger.info('[line-webhook] skipped input superseded by a concurrent input', {
+    lineUserId: lineUserRowId,
+    sessionId,
+    reason,
+  });
+}
+
 export async function handleLineEvent(
   channel: Channel,
   event: LineWebhookEvent,
@@ -135,7 +151,10 @@ export async function handleLineEvent(
       const CANCELLATION_KEYWORDS = ['キャンセル', 'やめる', '中止'];
 
       if (CANCELLATION_KEYWORDS.includes(normalizedText)) {
-        if (!(await abandonSession(active.session.id))) return;
+        if (!(await abandonSession(active.session.id))) {
+          logSupersededInput(lineUser.id, active.session.id, 'cancel');
+          return;
+        }
 
         await replyMessage({
           accessToken: channel.channelAccessToken,
@@ -159,6 +178,7 @@ export async function handleLineEvent(
           !(await abandonSession(active.session.id)) &&
           (await findActiveSession(lineUser.id))
         ) {
+          logSupersededInput(lineUser.id, active.session.id, 'trigger');
           return;
         }
 
