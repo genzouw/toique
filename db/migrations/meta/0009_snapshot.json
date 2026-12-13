@@ -731,6 +731,66 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.line_unsent_messages": {
+      "name": "line_unsent_messages",
+      "schema": "",
+      "columns": {
+        "line_channel_id": {
+          "name": "line_channel_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_id": {
+          "name": "message_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unsent_at": {
+          "name": "unsent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "line_unsent_messages_line_channel_id_line_channels_id_fk": {
+          "name": "line_unsent_messages_line_channel_id_line_channels_id_fk",
+          "tableFrom": "line_unsent_messages",
+          "tableTo": "line_channels",
+          "columnsFrom": [
+            "line_channel_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "line_unsent_messages_line_channel_id_message_id_pk": {
+          "name": "line_unsent_messages_line_channel_id_message_id_pk",
+          "columns": [
+            "line_channel_id",
+            "message_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.line_users": {
       "name": "line_users",
       "schema": "",

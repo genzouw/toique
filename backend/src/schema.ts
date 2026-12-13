@@ -8,6 +8,7 @@ import {
   jsonb,
   unique,
   index,
+  primaryKey,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
@@ -209,6 +210,24 @@ export const inboundMessages = pgTable(
 export function lineMessageIdExpr(rawEvent: AnyPgColumn) {
   return sql`(${rawEvent} -> 'message' ->> 'id')`;
 }
+
+// LINE の unsend イベントで取り消されたメッセージ。
+// unsend が message より先に処理されても、後から届いた message の本文を消せるように記録する
+export const lineUnsentMessages = pgTable(
+  'line_unsent_messages',
+  {
+    lineChannelId: uuid('line_channel_id')
+      .notNull()
+      .references(() => lineChannels.id, { onDelete: 'cascade' }),
+    messageId: text('message_id').notNull(),
+    // unsend イベントの timestamp（利用者が取り消した時刻）
+    unsentAt: timestamp('unsent_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.lineChannelId, t.messageId] })],
+);
 
 // -----------------------------
 // Forms (Phase 3)

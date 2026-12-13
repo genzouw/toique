@@ -8,6 +8,7 @@ import {
   tenants,
   forms,
   lineSessions,
+  lineUnsentMessages,
 } from '../../schema.js';
 import { handleLineEvent } from './event-handler.js';
 import type { LineMessageEvent, LineUnsendEvent } from './types.js';
@@ -452,18 +453,64 @@ describe('handleLineEvent (unsend)', () => {
     );
   });
 
-  it('logs a warning when no message matches and leaves other rows unchanged', async () => {
+  it('erases a message whose unsend was handled before the message itself', async () => {
+    const messageId = `m-${randomUUID()}`;
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+
+    await handleLineEvent(channelA, unsendEvent(messageId));
+    await handleLineEvent(
+      channelA,
+      messageEvent({ type: 'text', id: messageId, text: '090-1234-5678' }),
+    );
+
+    const unsent = await findMessage(channelA.id, messageId);
+    expect(unsent.text).toBeNull();
+    expect(unsent.unsentAt).toEqual(UNSENT_AT);
+    expect((unsent.rawEvent as { message: unknown }).message).toEqual({
+      id: messageId,
+      type: 'text',
+    });
+  });
+
+  it('does not erase a message in another channel whose id matches an earlier unsend', async () => {
+    const messageId = `m-${randomUUID()}`;
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+
+    await handleLineEvent(channelA, unsendEvent(messageId));
+    await handleLineEvent(
+      channelB,
+      messageEvent({ type: 'text', id: messageId, text: 'in channel B' }),
+    );
+
+    const other = await findMessage(channelB.id, messageId);
+    expect(other.text).toBe('in channel B');
+    expect(other.unsentAt).toBeNull();
+  });
+
+  it('records the unsend when no message matches yet and leaves other rows unchanged', async () => {
     const keptId = `m-${randomUUID()}`;
+    const missingId = `m-${randomUUID()}`;
     await handleLineEvent(
       channelA,
       messageEvent({ type: 'text', id: keptId, text: 'unrelated' }),
     );
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
 
-    await handleLineEvent(channelA, unsendEvent(`m-${randomUUID()}`));
+    await handleLineEvent(channelA, unsendEvent(missingId));
 
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(info).toHaveBeenCalledTimes(1);
     expect((await findMessage(channelA.id, keptId)).text).toBe('unrelated');
+    const recorded = await db
+      .select()
+      .from(lineUnsentMessages)
+      .where(
+        and(
+          eq(lineUnsentMessages.lineChannelId, channelA.id),
+          eq(lineUnsentMessages.messageId, missingId),
+        ),
+      );
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]!.unsentAt).toEqual(UNSENT_AT);
   });
 
   it('throws when the unsend event has no messageId', async () => {
