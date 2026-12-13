@@ -96,6 +96,62 @@ export async function startSession(
   };
 }
 
+type ChoiceStep = Extract<FormStep, { type: 'choice' }>;
+type Choice = ChoiceStep['choices'][number];
+
+// 1000年先のアプローチ: ユーザーの自然なテキスト入力を意図として解釈し、選択肢とマッチングする
+function matchTextChoice(
+  choices: ChoiceStep['choices'],
+  text: string,
+): Choice | undefined {
+  const normalizedInput = text.trim().toLowerCase();
+
+  // まず完全一致を優先して判定
+  const exact = choices.find(
+    (c) =>
+      c.label.toLowerCase() === normalizedInput ||
+      c.value.toLowerCase() === normalizedInput,
+  );
+  if (exact) return exact;
+
+  // 完全一致しない場合のみ部分一致を判定（長い選択肢優先・2文字未満はスキップ）
+  const includes = (keyword: string) =>
+    keyword.length >= 2 && normalizedInput.includes(keyword.toLowerCase());
+  return [...choices]
+    .sort((a, b) => b.label.length - a.label.length)
+    .find((c) => includes(c.label) || includes(c.value));
+}
+
+function matchChoice(
+  step: ChoiceStep,
+  stepId: string,
+  input: AdvanceInput,
+): Choice | undefined {
+  if (input.kind === 'postback' && input.postbackData) {
+    const parsed = parsePostbackData(input.postbackData);
+    if (parsed?.stepId !== stepId) return undefined;
+    return step.choices.find((c) => c.value === parsed.value);
+  }
+  if (input.kind === 'text' && input.text) {
+    return matchTextChoice(step.choices, input.text);
+  }
+  return undefined;
+}
+
+/**
+ * 入力を現在の step への回答として解釈する。解釈できなければ undefined を返す。
+ */
+function resolveAnswer(
+  step: Exclude<FormStep, { type: 'end' }>,
+  stepId: string,
+  input: AdvanceInput,
+): { value: string; next: string | null | undefined } | undefined {
+  if (step.type === 'choice') return matchChoice(step, stepId, input);
+
+  const text = input.kind === 'text' ? input.text?.trim() : undefined;
+  return text ? { value: text, next: step.next } : undefined;
+}
+
 /**
  * アクティブセッションのユーザー入力を解釈して次の step に進める。
  */
@@ -112,71 +168,25 @@ export async function advanceSession(
       `Form ${form.id} lost its step "${session.currentStep}" during session`,
     );
   }
-
-  const answers = { ...(session.answers as Record<string, unknown>) };
-  let nextStepId: string | null | undefined;
-
-  if (currentStep.type === 'choice') {
-    let choice: { value: string; next: string } | undefined;
-
-    if (input.kind === 'postback' && input.postbackData) {
-      const parsed = parsePostbackData(input.postbackData);
-      if (parsed && parsed.stepId === session.currentStep) {
-        choice = currentStep.choices.find((c) => c.value === parsed.value);
-      }
-    } else if (input.kind === 'text' && input.text) {
-      // 1000年先のアプローチ: ユーザーの自然なテキスト入力を意図として解釈し、選択肢とマッチングする
-      const normalizedInput = input.text.trim().toLowerCase();
-
-      // まず完全一致を優先して判定
-      choice = currentStep.choices.find(
-        (c) =>
-          c.label.toLowerCase() === normalizedInput ||
-          c.value.toLowerCase() === normalizedInput,
-      );
-
-      // 完全一致しない場合のみ部分一致を判定（長い選択肢優先・2文字未満はスキップ）
-      if (!choice) {
-        const sortedChoices = [...currentStep.choices].sort(
-          (a, b) => b.label.length - a.label.length,
-        );
-        choice = sortedChoices.find(
-          (c) =>
-            (c.label.length >= 2 &&
-              normalizedInput.includes(c.label.toLowerCase())) ||
-            (c.value.length >= 2 &&
-              normalizedInput.includes(c.value.toLowerCase())),
-        );
-      }
-    }
-
-    if (!choice) {
-      // 意図が解決できない場合のみ同じ質問を再送
-      return {
-        replyMessages: buildStepMessages(session.currentStep, currentStep),
-        completed: false,
-      };
-    }
-
-    answers[currentStep.field] = choice.value;
-    nextStepId = choice.next;
-  } else if (currentStep.type === 'text') {
-    if (
-      input.kind !== 'text' ||
-      !input.text ||
-      input.text.trim().length === 0
-    ) {
-      return {
-        replyMessages: buildStepMessages(session.currentStep, currentStep),
-        completed: false,
-      };
-    }
-    answers[currentStep.field] = input.text.trim();
-    nextStepId = currentStep.next;
-  } else {
+  if (currentStep.type === 'end') {
     // end ステップでの入力は何もしない
     return { replyMessages: [], completed: true };
   }
+
+  const answer = resolveAnswer(currentStep, session.currentStep, input);
+  if (!answer) {
+    // 意図が解決できない場合のみ同じ質問を再送
+    return {
+      replyMessages: buildStepMessages(session.currentStep, currentStep),
+      completed: false,
+    };
+  }
+
+  const answers = {
+    ...(session.answers as Record<string, unknown>),
+    [currentStep.field]: answer.value,
+  };
+  const nextStepId = answer.next;
 
   if (!nextStepId) {
     throw new Error(
