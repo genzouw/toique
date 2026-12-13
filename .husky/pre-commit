@@ -317,20 +317,10 @@ if [ -n "$changed_backend" ]; then
   # 型検査と、上の秘密情報・禁止ファイルの検査は飛ばさない。--no-verify でフックごと
   # 回避されると、それらの検査も一緒に飛ぶため。
   # 接続できないこと (終了コード 3) と、確認自体を実行できないこと (それ以外) を分け、
-  # 後者は「DB なし」に紛れさせずにコミットを止める。
+  # 後者は「DB なし」に紛れさせずにコミットを止める。終了コードの定義は
+  # scripts/lib/check-database-connection.mjs にある。
   db_probe_rc=0
-  # shellcheck disable=SC2016 # JavaScript のテンプレートリテラルであり、シェルには展開させない
-  db_probe_error=$(cd backend && bun -e '
-import postgres from "postgres";
-const sql = postgres(process.env.DATABASE_URL, { connect_timeout: 3, max: 1 });
-try {
-  await sql`select 1`;
-} catch (error) {
-  console.error([error.code, error.message].filter(Boolean).join(": "));
-  process.exit(3);
-}
-await sql.end({ timeout: 1 });
-' 2>&1 >/dev/null) || db_probe_rc=$?
+  db_probe_error=$(bun --no-install "$(dirname "$0")/../scripts/lib/check-database-connection.mjs" backend 2>&1 >/dev/null) || db_probe_rc=$?
 
   if [ "$db_probe_rc" -eq 0 ]; then
     echo "🧪 Running backend tests..."
