@@ -8,7 +8,6 @@ const RESOURCE_LABELS: Record<string, string> = {
   lineChannels: 'LINEチャネル',
   forms: 'フォーム',
   submissionsPerMonth: '今月の回答数',
-  members: 'メンバー',
 };
 
 export default function Dashboard() {

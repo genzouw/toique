@@ -170,7 +170,7 @@ const TENANT_CASES: Record<string, () => Promise<void>> = {
     const { usage } = (await res.json()) as {
       usage: Record<string, { current: number }>;
     };
-    expect(Object.values(usage).map((u) => u.current)).toEqual([1, 1, 1, 1]);
+    expect(Object.values(usage).map((u) => u.current)).toEqual([1, 1, 1]);
   },
   'GET /api/v1/submissions/export': async () => {
     const other = await send(

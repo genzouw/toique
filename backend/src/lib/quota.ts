@@ -1,6 +1,6 @@
 import { eq, gte, and, count, sql } from 'drizzle-orm';
 import db from '../db.js';
-import { lineChannels, forms, submissions, tenantMembers } from '../schema.js';
+import { lineChannels, forms, submissions } from '../schema.js';
 import { getPlanLimits } from './plan-config.js';
 
 export type ResourceUsage = { current: number; limit: number };
@@ -9,7 +9,6 @@ export type TenantUsage = {
   lineChannels: ResourceUsage;
   forms: ResourceUsage;
   submissionsPerMonth: ResourceUsage;
-  members: ResourceUsage;
 };
 
 type ResourceKey = keyof TenantUsage;
@@ -45,13 +44,6 @@ function buildSubmissionsCountQuery(tenantId: string) {
     );
 }
 
-function buildMembersCountQuery(tenantId: string) {
-  return db
-    .select({ count: count() })
-    .from(tenantMembers)
-    .where(eq(tenantMembers.tenantId, tenantId));
-}
-
 // count(*) は GROUP BY が無ければ必ず 1 行を返す。行が無いのは異常なので、
 // 0 件として扱わずに例外にし、扱いを呼び出し元に委ねる（作成 API は 500、
 // engine.ts の回答数の判定は fail-open で受付を続ける）。
@@ -74,9 +66,6 @@ async function countResource(
     }
     case 'submissionsPerMonth': {
       return firstCount(await buildSubmissionsCountQuery(tenantId));
-    }
-    case 'members': {
-      return firstCount(await buildMembersCountQuery(tenantId));
     }
   }
 }
@@ -118,8 +107,7 @@ export async function getTenantUsage(
     SELECT
       (SELECT COUNT(*) FROM ${lineChannels} WHERE tenant_id = ${tenantId}) as channels,
       (SELECT COUNT(*) FROM ${forms} WHERE tenant_id = ${tenantId}) as forms,
-      (SELECT COUNT(*) FROM ${submissions} WHERE tenant_id = ${tenantId} AND submitted_at >= ${startOfCurrentMonth().toISOString()}::timestamptz) as subs,
-      (SELECT COUNT(*) FROM ${tenantMembers} WHERE tenant_id = ${tenantId}) as members
+      (SELECT COUNT(*) FROM ${submissions} WHERE tenant_id = ${tenantId} AND submitted_at >= ${startOfCurrentMonth().toISOString()}::timestamptz) as subs
   `);
 
   const row = result[0] as Record<string, string | number> | undefined;
@@ -127,14 +115,12 @@ export async function getTenantUsage(
   const channels = Number(row?.channels ?? 0);
   const formCount = Number(row?.forms ?? 0);
   const subs = Number(row?.subs ?? 0);
-  const members = Number(row?.members ?? 0);
 
   if (options?.unlimited) {
     return {
       lineChannels: { current: channels, limit: -1 },
       forms: { current: formCount, limit: -1 },
       submissionsPerMonth: { current: subs, limit: -1 },
-      members: { current: members, limit: -1 },
     };
   }
   return {
@@ -144,6 +130,5 @@ export async function getTenantUsage(
       current: subs,
       limit: limits.submissionsPerMonth,
     },
-    members: { current: members, limit: limits.members },
   };
 }

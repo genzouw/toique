@@ -45,7 +45,7 @@ describe('getTenantUsage with unlimited option', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(db.execute).mockResolvedValue([
-      { channels: '3', forms: '5', subs: '11', members: '2' },
+      { channels: '3', forms: '5', subs: '11' },
     ] as never);
   });
 
@@ -57,7 +57,6 @@ describe('getTenantUsage with unlimited option', () => {
       lineChannels: { current: 3, limit: -1 },
       forms: { current: 5, limit: -1 },
       submissionsPerMonth: { current: 11, limit: -1 },
-      members: { current: 2, limit: -1 },
     });
     expect(db.execute).toHaveBeenCalledTimes(1);
   });
@@ -66,15 +65,21 @@ describe('getTenantUsage with unlimited option', () => {
     const usage = await getTenantUsage('tenant-id', 'pro', {
       unlimited: false,
     });
-    expect(usage.lineChannels.current).toBe(3);
-    expect(usage.forms.current).toBe(5);
-    expect(usage.submissionsPerMonth.current).toBe(11);
-    expect(usage.members.current).toBe(2);
-    expect(usage.forms.limit).toBe(-1);
-    expect(usage.lineChannels.limit).toBe(5);
-    expect(usage.submissionsPerMonth.limit).toBe(3000);
-    expect(usage.members.limit).toBe(1);
+    expect(usage).toEqual({
+      lineChannels: { current: 3, limit: 5 },
+      forms: { current: 5, limit: -1 },
+      submissionsPerMonth: { current: 11, limit: 3000 },
+    });
     expect(db.execute).toHaveBeenCalledTimes(1);
+  });
+
+  // 管理画面の上限バナーは、利用状況のどれかが上限に達すると出る。
+  // メンバーは作成者の 1 人が必ずいるため、利用状況に含めると常に上限に達する。
+  it('does not report members, which would always be at the limit', async () => {
+    for (const plan of ['free', 'pro']) {
+      const usage = await getTenantUsage('tenant-id', plan);
+      expect(usage).not.toHaveProperty('members');
+    }
   });
 
   it('passes the start of month as an ISO string, not a Date, to the raw SQL', async () => {

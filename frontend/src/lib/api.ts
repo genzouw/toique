@@ -148,7 +148,6 @@ export type UsageResponse = {
     lineChannels: ResourceUsage;
     forms: ResourceUsage;
     submissionsPerMonth: ResourceUsage;
-    members: ResourceUsage;
   };
 };
 
