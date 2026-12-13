@@ -125,7 +125,7 @@ async function handlePostbackEvent(
     lineChannelId: channel.id,
     lineUserId: lineUser?.id ?? null,
     eventType: 'postback',
-    rawEvent: event as unknown as Record<string, unknown>,
+    rawEvent: event,
   });
 
   if (!lineUser) return;
@@ -165,7 +165,7 @@ export async function handleLineEvent(
       eventType: 'message',
       messageType: event.message.type,
       text: event.message.type === 'text' ? event.message.text : null,
-      rawEvent: event as unknown as Record<string, unknown>,
+      rawEvent: event,
     });
     // unsend が先に処理されていた場合は、ここで本文を消す（handleUnsendEvent のコメントを参照）
     await eraseUnsentMessage(channel.id, event.message.id);
@@ -277,7 +277,7 @@ export async function handleLineEvent(
       lineChannelId: channel.id,
       lineUserId: lineUserRowId,
       eventType: 'follow',
-      rawEvent: event as unknown as Record<string, unknown>,
+      rawEvent: event,
     });
     return;
   }
@@ -303,7 +303,7 @@ export async function handleLineEvent(
       lineChannelId: channel.id,
       lineUserId: lineUserRowId,
       eventType: 'unfollow',
-      rawEvent: event as unknown as Record<string, unknown>,
+      rawEvent: event,
     });
     return;
   }
