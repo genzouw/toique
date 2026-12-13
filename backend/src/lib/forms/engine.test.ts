@@ -261,4 +261,119 @@ describe('forms engine', () => {
     expect(r.completed).toBe(false);
     expect(r.replyMessages[0]!.text).toBe('カテゴリを選んでください');
   });
+  it('advanceSession writes one submission when two inputs to the last step run concurrently', async () => {
+    const [lineUser] = await db
+      .select()
+      .from(lineUsers)
+      .where(eq(lineUsers.id, lineUserRowId));
+    const [form] = await db.select().from(forms).where(eq(forms.id, formId));
+    await startSession(lineUser!, form!);
+    let active = await findActiveSession(lineUserRowId);
+    await advanceSession(lineUser!, form!, active!.session, {
+      kind: 'postback',
+      postbackData: encodePostbackData('category', 'watch'),
+    });
+
+    // 2 つの Webhook リクエストが、どちらも最後のステップのセッションを読んだ状態
+    active = await findActiveSession(lineUserRowId);
+    const [a, b] = await Promise.all([
+      advanceSession(lineUser!, form!, active!.session, {
+        kind: 'text',
+        text: 'ロレックス',
+      }),
+      advanceSession(lineUser!, form!, active!.session, {
+        kind: 'text',
+        text: 'オメガ',
+      }),
+    ]);
+
+    const subs = await db
+      .select()
+      .from(submissions)
+      .where(eq(submissions.formId, formId));
+    expect(subs).toHaveLength(1);
+
+    // 確定できた側だけがお礼を返し、もう一方は返信しない
+    const outcomes = [a, b];
+    expect(outcomes.filter((o) => o.completed)).toHaveLength(1);
+    const winner = outcomes.find((o) => o.completed)!;
+    const loser = outcomes.find((o) => !o.completed)!;
+    expect(winner.replyMessages[0]!.text).toBe('ありがとうございました');
+    expect(loser.replyMessages).toEqual([]);
+    expect(subs[0]!.answers).toEqual({
+      category: 'watch',
+      brand: winner === a ? 'ロレックス' : 'オメガ',
+    });
+  });
+
+  it('advanceSession keeps only one answer when two inputs to a middle step run concurrently', async () => {
+    const [lineUser] = await db
+      .select()
+      .from(lineUsers)
+      .where(eq(lineUsers.id, lineUserRowId));
+    const [form] = await db.select().from(forms).where(eq(forms.id, formId));
+    await startSession(lineUser!, form!);
+
+    const active = await findActiveSession(lineUserRowId);
+    const [a, b] = await Promise.all([
+      advanceSession(lineUser!, form!, active!.session, {
+        kind: 'postback',
+        postbackData: encodePostbackData('category', 'watch'),
+      }),
+      advanceSession(lineUser!, form!, active!.session, {
+        kind: 'postback',
+        postbackData: encodePostbackData('category', 'bag'),
+      }),
+    ]);
+
+    // 進めた側だけが次の質問を返し、もう一方は返信しない
+    const outcomes = [a, b];
+    const advanced = outcomes.filter((o) => o.replyMessages.length > 0);
+    expect(advanced).toHaveLength(1);
+    expect(advanced[0]!.replyMessages[0]!.text).toBe(
+      'ブランド名を教えてください',
+    );
+
+    const updated = await findActiveSession(lineUserRowId);
+    expect(updated?.session.currentStep).toBe('brand');
+    expect(updated?.session.answers).toEqual({
+      category: a.replyMessages.length > 0 ? 'watch' : 'bag',
+    });
+  });
+
+  it('advanceSession does nothing when the session was already completed', async () => {
+    const [lineUser] = await db
+      .select()
+      .from(lineUsers)
+      .where(eq(lineUsers.id, lineUserRowId));
+    const [form] = await db.select().from(forms).where(eq(forms.id, formId));
+    await startSession(lineUser!, form!);
+    let active = await findActiveSession(lineUserRowId);
+    await advanceSession(lineUser!, form!, active!.session, {
+      kind: 'postback',
+      postbackData: encodePostbackData('category', 'watch'),
+    });
+    active = await findActiveSession(lineUserRowId);
+    const stale = active!.session;
+
+    await advanceSession(lineUser!, form!, stale, {
+      kind: 'text',
+      text: 'ロレックス',
+    });
+    const r = await advanceSession(lineUser!, form!, stale, {
+      kind: 'text',
+      text: 'オメガ',
+    });
+
+    expect(r).toEqual({ replyMessages: [], completed: false });
+    const subs = await db
+      .select()
+      .from(submissions)
+      .where(eq(submissions.formId, formId));
+    expect(subs).toHaveLength(1);
+    expect(subs[0]!.answers).toEqual({
+      category: 'watch',
+      brand: 'ロレックス',
+    });
+  });
 });

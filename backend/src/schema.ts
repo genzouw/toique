@@ -8,6 +8,7 @@ import {
   jsonb,
   unique,
   index,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 // -----------------------------
@@ -179,6 +180,9 @@ export const inboundMessages = pgTable(
     messageType: text('message_type'),
     text: text('text'),
     rawEvent: jsonb('raw_event').notNull(),
+    // LINE が Webhook イベントごとに振る ID。再送でも同じ値が届くため、重複して処理しないための照合に使う。
+    // この列を足す前に保存した行は NULL
+    webhookEventId: text('webhook_event_id'),
     receivedAt: timestamp('received_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -188,6 +192,12 @@ export const inboundMessages = pgTable(
     index('inbound_messages_line_channel_id_received_at_idx').on(
       t.lineChannelId,
       t.receivedAt,
+    ),
+    // UNIQUE 制約ではなく一意インデックスにして、マイグレーションを CREATE UNIQUE INDEX IF NOT EXISTS にする (docs/migrations.md)。
+    // NULL 同士は重複とみなされないため、webhook_event_id が NULL の既存の行は衝突しない
+    uniqueIndex('inbound_messages_line_channel_id_webhook_event_id_key').on(
+      t.lineChannelId,
+      t.webhookEventId,
     ),
   ],
 );

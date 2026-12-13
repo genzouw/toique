@@ -10,7 +10,7 @@ import {
   lineSessions,
 } from '../../schema.js';
 import { handleLineEvent } from './event-handler.js';
-import type { LineMessageEvent } from './types.js';
+import type { LineFollowEvent, LineMessageEvent } from './types.js';
 
 import { randomUUID } from 'node:crypto';
 
@@ -64,6 +64,7 @@ describe('handleLineEvent', () => {
     const channel = await getTestChannel();
     const event: LineMessageEvent = {
       type: 'message',
+      webhookEventId: 'wh-rt-1',
       replyToken: 'rt-1',
       source: { type: 'user', userId: TEST_USER_ID },
       timestamp: Date.now(),
@@ -90,6 +91,7 @@ describe('handleLineEvent', () => {
     const channel = await getTestChannel();
     const event: LineMessageEvent = {
       type: 'message',
+      webhookEventId: 'wh-rt-2',
       replyToken: 'rt-2',
       source: { type: 'user', userId: TEST_USER_ID },
       timestamp: Date.now(),
@@ -146,6 +148,7 @@ describe('handleLineEvent', () => {
 
     const event: LineMessageEvent = {
       type: 'message',
+      webhookEventId: 'wh-rt-cancel',
       replyToken: 'rt-cancel',
       source: { type: 'user', userId: TEST_USER_ID },
       timestamp: Date.now(),
@@ -228,6 +231,7 @@ describe('handleLineEvent', () => {
 
     const event: LineMessageEvent = {
       type: 'message',
+      webhookEventId: 'wh-rt-switch',
       replyToken: 'rt-switch',
       source: { type: 'user', userId: TEST_USER_ID },
       timestamp: Date.now(),
@@ -269,5 +273,175 @@ describe('handleLineEvent', () => {
     const reqBody = JSON.parse(callArgs![1].body);
     expect(reqBody.replyToken).toBe('rt-switch');
     expect(reqBody.messages[0].text).toBe('Prompt B');
+  });
+  // s1 → s2 → end の 3 ステップのフォームで、s1 に進行中のセッションを作る
+  async function seedSessionAtFirstStep(channelRowId: string) {
+    const [lineUser] = await db
+      .insert(lineUsers)
+      .values({ lineChannelId: channelRowId, lineUserId: TEST_USER_ID })
+      .returning();
+    const [form] = await db
+      .insert(forms)
+      .values({
+        tenantId,
+        lineChannelId: channelRowId,
+        name: 'Two Steps',
+        status: 'published',
+        triggerKeyword: 'two steps',
+        schema: {
+          startStep: 's1',
+          steps: {
+            s1: { type: 'text', field: 'f1', prompt: 'Prompt 1', next: 's2' },
+            s2: { type: 'text', field: 'f2', prompt: 'Prompt 2', next: 'end' },
+            end: { type: 'end', thanks: 'Thanks' },
+          },
+        },
+      })
+      .returning();
+    await db.insert(lineSessions).values({
+      lineUserId: lineUser!.id,
+      formId: form!.id,
+      currentStep: 's1',
+      status: 'in_progress',
+      answers: {},
+      expiresAt: new Date(Date.now() + 100000),
+    });
+    return lineUser!;
+  }
+
+  function textEvent(webhookEventId: string, text: string): LineMessageEvent {
+    return {
+      type: 'message',
+      webhookEventId,
+      replyToken: `rt-${webhookEventId}`,
+      source: { type: 'user', userId: TEST_USER_ID },
+      timestamp: Date.now(),
+      message: { type: 'text', id: `m-${webhookEventId}`, text },
+    };
+  }
+
+  it('processes a redelivered event only once', async () => {
+    const channel = await getTestChannel();
+    const lineUser = await seedSessionAtFirstStep(channel.id);
+    const event = textEvent('wh-redelivered', 'answer');
+
+    await handleLineEvent(channel, event);
+    await handleLineEvent(channel, event);
+
+    const saved = await db
+      .select()
+      .from(inboundMessages)
+      .where(eq(inboundMessages.lineChannelId, channel.id));
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.webhookEventId).toBe('wh-redelivered');
+
+    // 2 回目も処理されると s2 の回答として扱われ、フォームが完了してしまう
+    const [session] = await db
+      .select()
+      .from(lineSessions)
+      .where(eq(lineSessions.lineUserId, lineUser.id));
+    expect(session!.status).toBe('in_progress');
+    expect(session!.currentStep).toBe('s2');
+    expect(session!.answers).toEqual({ f1: 'answer' });
+
+    const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('processes the same event only once when both deliveries arrive concurrently', async () => {
+    const channel = await getTestChannel();
+    const lineUser = await seedSessionAtFirstStep(channel.id);
+    const event = textEvent('wh-concurrent', 'answer');
+
+    await Promise.all([
+      handleLineEvent(channel, event),
+      handleLineEvent(channel, event),
+    ]);
+
+    const saved = await db
+      .select()
+      .from(inboundMessages)
+      .where(eq(inboundMessages.lineChannelId, channel.id));
+    expect(saved).toHaveLength(1);
+
+    const [session] = await db
+      .select()
+      .from(lineSessions)
+      .where(eq(lineSessions.lineUserId, lineUser.id));
+    expect(session!.currentStep).toBe('s2');
+
+    const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('processes events with different webhookEventIds separately', async () => {
+    const channel = await getTestChannel();
+    const lineUser = await seedSessionAtFirstStep(channel.id);
+
+    await handleLineEvent(channel, textEvent('wh-first', 'one'));
+    await handleLineEvent(channel, textEvent('wh-second', 'two'));
+
+    const saved = await db
+      .select()
+      .from(inboundMessages)
+      .where(eq(inboundMessages.lineChannelId, channel.id));
+    expect(saved).toHaveLength(2);
+
+    const [session] = await db
+      .select()
+      .from(lineSessions)
+      .where(eq(lineSessions.lineUserId, lineUser.id));
+    expect(session!.status).toBe('completed');
+    expect(session!.answers).toEqual({ f1: 'one', f2: 'two' });
+  });
+
+  it('does not update followedAt again for a redelivered follow event', async () => {
+    const channel = await getTestChannel();
+    const event: LineFollowEvent = {
+      type: 'follow',
+      webhookEventId: 'wh-follow',
+      replyToken: 'rt-follow',
+      source: { type: 'user', userId: TEST_USER_ID },
+      timestamp: Date.now(),
+    };
+
+    await handleLineEvent(channel, event);
+    // 2 回目の処理で now() に更新されたら分かるよう、過去の時刻に置き換えておく
+    const followedAt = new Date('2026-01-01T00:00:00Z');
+    await db
+      .update(lineUsers)
+      .set({ followedAt })
+      .where(eq(lineUsers.lineChannelId, channel.id));
+
+    await handleLineEvent(channel, event);
+    const [user] = await db
+      .select()
+      .from(lineUsers)
+      .where(eq(lineUsers.lineChannelId, channel.id));
+    expect(user!.followedAt).toEqual(followedAt);
+
+    const saved = await db
+      .select()
+      .from(inboundMessages)
+      .where(eq(inboundMessages.lineChannelId, channel.id));
+    expect(saved).toHaveLength(1);
+  });
+
+  it('rejects an event without webhookEventId and saves nothing', async () => {
+    const channel = await getTestChannel();
+    const event = {
+      ...textEvent('unused', 'hello'),
+      webhookEventId: undefined,
+    } as unknown as LineMessageEvent;
+
+    await expect(handleLineEvent(channel, event)).rejects.toThrow(
+      'LINE webhook event has no webhookEventId',
+    );
+
+    const saved = await db
+      .select()
+      .from(inboundMessages)
+      .where(eq(inboundMessages.lineChannelId, channel.id));
+    expect(saved).toHaveLength(0);
   });
 });

@@ -9,6 +9,11 @@ export type LineSource = {
   roomId?: string;
 };
 
+// すべての Webhook イベントに入る。再送されたイベントにも最初と同じ値が入る
+type LineEventBase = {
+  webhookEventId: string;
+};
+
 export type LineMessageContent =
   | { type: 'text'; id: string; text: string }
   | { type: 'image'; id: string; contentProvider: { type: string } }
@@ -24,7 +29,7 @@ export type LineMessageContent =
     }
   | { type: 'sticker'; id: string; packageId: string; stickerId: string };
 
-export type LineMessageEvent = {
+export type LineMessageEvent = LineEventBase & {
   type: 'message';
   replyToken: string;
   source: LineSource;
@@ -32,20 +37,20 @@ export type LineMessageEvent = {
   message: LineMessageContent;
 };
 
-export type LineFollowEvent = {
+export type LineFollowEvent = LineEventBase & {
   type: 'follow';
   replyToken: string;
   source: LineSource;
   timestamp: number;
 };
 
-export type LineUnfollowEvent = {
+export type LineUnfollowEvent = LineEventBase & {
   type: 'unfollow';
   source: LineSource;
   timestamp: number;
 };
 
-export type LinePostbackEvent = {
+export type LinePostbackEvent = LineEventBase & {
   type: 'postback';
   replyToken: string;
   source: LineSource;

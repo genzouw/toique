@@ -30,6 +30,12 @@ export type EngineOutcome = {
   completed: boolean;
 };
 
+// 並行した別の入力がセッションを先に進めた・閉じたため、この入力では何もしなかったことを表す。
+// 返信も、先に処理した側が送るので、ここでは送らない。
+function superseded(): EngineOutcome {
+  return { replyMessages: [], completed: false };
+}
+
 /**
  * 指定したフォームで新規セッションを作成し、最初の step のメッセージを返す。
  */
@@ -70,7 +76,7 @@ export async function startSession(
 
   if (firstStep.type === 'end') {
     // startStep が end のケースは異例だが、完了として扱う
-    return finalize(lineUser, form, {}, firstStep);
+    return finalize(lineUser, form, schema.startStep, {}, firstStep);
   }
 
   return {
@@ -172,17 +178,27 @@ export async function advanceSession(
   }
 
   if (nextStep.type === 'end') {
-    return finalize(lineUser, form, answers, nextStep);
+    return finalize(lineUser, form, session.currentStep, answers, nextStep);
   }
 
-  await db
+  // 同じセッションへの入力が並行して届いたときは、読んだ時点のステップのまま残っている場合だけ進める。
+  // 先に進めた側のコミットを待ってから WHERE が評価し直されるため、後から来た側は 0 行になる。
+  const advanced = await db
     .update(lineSessions)
     .set({
       currentStep: nextStepId,
       answers,
       updatedAt: sql`now()`,
     })
-    .where(eq(lineSessions.id, session.id));
+    .where(
+      and(
+        eq(lineSessions.id, session.id),
+        eq(lineSessions.status, 'in_progress'),
+        eq(lineSessions.currentStep, session.currentStep),
+      ),
+    )
+    .returning({ id: lineSessions.id });
+  if (advanced.length === 0) return superseded();
 
   return {
     replyMessages: buildStepMessages(nextStepId, nextStep),
@@ -190,13 +206,29 @@ export async function advanceSession(
   };
 }
 
+/**
+ * セッションの (lineUserId, formId) が in_progress のまま expectedStep に留まっている場合に限り一致する条件。
+ * 並行した入力のうち 1 つだけがセッションを確定できるようにする。
+ */
+function sessionAtStep(lineUser: LineUser, form: Form, expectedStep: string) {
+  return and(
+    eq(lineSessions.lineUserId, lineUser.id),
+    eq(lineSessions.formId, form.id),
+    eq(lineSessions.status, 'in_progress'),
+    eq(lineSessions.currentStep, expectedStep),
+  );
+}
+
 async function finalize(
   lineUser: LineUser,
   form: Form,
+  expectedStep: string,
   answers: Record<string, unknown>,
   endStep: Extract<FormStep, { type: 'end' }>,
 ): Promise<EngineOutcome> {
   // サブミッション数クォータチェック (fail-open: エラー時は許可)
+  // トランザクションの外で済ませ、トランザクション中に別のプール接続を取らないようにする
+  let quotaExceeded = false;
   try {
     const [tenant] = await db
       .select({ plan: tenants.plan })
@@ -211,52 +243,54 @@ async function finalize(
         'submissionsPerMonth',
         { unlimited },
       );
-      if (!quota.allowed) {
-        await db
-          .update(lineSessions)
-          .set({ status: 'completed', answers, updatedAt: sql`now()` })
-          .where(
-            and(
-              eq(lineSessions.lineUserId, lineUser.id),
-              eq(lineSessions.formId, form.id),
-            ),
-          );
-        return {
-          replyMessages: [
-            {
-              type: 'text',
-              text: '申し訳ございません。現在、回答の受付上限に達しております。しばらく経ってから再度お試しください。',
-            },
-          ],
-          completed: true,
-        };
-      }
+      quotaExceeded = !quota.allowed;
     }
   } catch {
     // クォータチェック失敗時は受付を継続
   }
 
-  await db.insert(submissions).values({
-    tenantId: form.tenantId,
-    formId: form.id,
-    lineUserId: lineUser.id,
-    answers,
-    status: 'new',
-  });
+  if (quotaExceeded) {
+    const closed = await db
+      .update(lineSessions)
+      .set({ status: 'completed', answers, updatedAt: sql`now()` })
+      .where(sessionAtStep(lineUser, form, expectedStep))
+      .returning({ id: lineSessions.id });
+    if (closed.length === 0) return superseded();
+    return {
+      replyMessages: [
+        {
+          type: 'text',
+          text: '申し訳ございません。現在、回答の受付上限に達しております。しばらく経ってから再度お試しください。',
+        },
+      ],
+      completed: true,
+    };
+  }
 
-  await db
-    .update(lineSessions)
-    .set({
-      status: 'completed',
+  // セッションを completed にできた入力だけが回答を登録する。
+  // 同じトランザクションにまとめ、片方だけが残る状態を作らない。
+  const finalized = await db.transaction(async (tx) => {
+    const closed = await tx
+      .update(lineSessions)
+      .set({
+        status: 'completed',
+        answers,
+        updatedAt: sql`now()`,
+      })
+      .where(sessionAtStep(lineUser, form, expectedStep))
+      .returning({ id: lineSessions.id });
+    if (closed.length === 0) return false;
+
+    await tx.insert(submissions).values({
+      tenantId: form.tenantId,
+      formId: form.id,
+      lineUserId: lineUser.id,
       answers,
-      updatedAt: sql`now()`,
-    })
-    .where(
-      and(
-        eq(lineSessions.lineUserId, lineUser.id),
-        eq(lineSessions.formId, form.id),
-      ),
-    );
+      status: 'new',
+    });
+    return true;
+  });
+  if (!finalized) return superseded();
 
   return {
     replyMessages: [{ type: 'text', text: endStep.thanks }],
