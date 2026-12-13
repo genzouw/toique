@@ -8,6 +8,7 @@ import {
   jsonb,
   unique,
   index,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
@@ -192,13 +193,22 @@ export const inboundMessages = pgTable(
       t.lineChannelId,
       t.receivedAt,
     ),
-    // unsend の messageId から取り消された行を引く。式は event-handler.ts の検索条件と同じにする
+    // unsend の messageId から取り消された行を引く
     index('inbound_messages_line_channel_id_message_id_idx').on(
       t.lineChannelId,
-      sql`(${t.rawEvent} -> 'message' ->> 'id')`,
+      lineMessageIdExpr(t.rawEvent),
     ),
   ],
 );
+
+/**
+ * inbound_messages.raw_event から LINE の message.id を取り出す式。
+ * 検索条件がインデックスの式と食い違うと、エラーもなく全件走査に戻るため、
+ * inbound_messages_line_channel_id_message_id_idx と検索条件の両方でこの関数を使う。
+ */
+export function lineMessageIdExpr(rawEvent: AnyPgColumn) {
+  return sql`(${rawEvent} -> 'message' ->> 'id')`;
+}
 
 // -----------------------------
 // Forms (Phase 3)
