@@ -1,2 +1,2 @@
-ALTER TABLE "inbound_messages" ADD COLUMN "unsent_at" timestamp with time zone;--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "inbound_messages_line_channel_id_message_id_idx" ON "inbound_messages" USING btree ("line_channel_id",("raw_event" -> 'message' ->> 'id'));
+CREATE INDEX IF NOT EXISTS "inbound_messages_line_channel_id_message_id_idx" ON "inbound_messages" USING btree ("line_channel_id",("raw_event" -> 'message' ->> 'id'));--> statement-breakpoint
+ALTER TABLE "inbound_messages" ADD COLUMN "unsent_at" timestamp with time zone;
