@@ -50,6 +50,15 @@ function send(method: string, path: string, body: string) {
 
 const FORM_ID = '00000000-0000-0000-0000-000000000002';
 
+// q1 の next が steps に無いスキーマ
+const danglingNextSchema = {
+  startStep: 'q1',
+  steps: {
+    q1: { type: 'text', prompt: 'p', field: 'f', next: 'does-not-exist' },
+    end: { type: 'end', thanks: 't' },
+  },
+};
+
 describe('リクエストボディの検証', () => {
   it('PATCH /forms/:id は許可値以外の status を 400 で弾く', async () => {
     const res = await send(
@@ -101,6 +110,31 @@ describe('リクエストボディの検証', () => {
   it('POST /forms は必須項目の欠落を 400 で弾く', async () => {
     const res = await send('POST', '/forms', JSON.stringify({}));
     expect(res.status).toBe(400);
+  });
+
+  it('POST /forms は行き先の無い next を含むスキーマを 400 で弾く', async () => {
+    const res = await send(
+      'POST',
+      '/forms',
+      JSON.stringify({
+        name: 'n',
+        // z.uuid() は版の桁も確かめるため、FORM_ID のような全 0 の値は通らない
+        lineChannelId: '11111111-1111-4111-8111-111111111111',
+        schema: danglingNextSchema,
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain('steps.q1.next');
+  });
+
+  it('PATCH /forms/:id は行き先の無い next を含むスキーマを 400 で弾く', async () => {
+    const res = await send(
+      'PATCH',
+      `/forms/${FORM_ID}`,
+      JSON.stringify({ schema: danglingNextSchema }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain('steps.q1.next');
   });
 
   it('POST /line-channels は文字列でない項目を 400 で弾く', async () => {

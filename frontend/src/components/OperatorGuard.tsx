@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { api } from '../lib/api';
+import { getAdminAuth } from '../lib/admin-auth';
 
 type State = 'loading' | 'operator' | 'not-operator';
 
 /**
  * 運営者のみ通すガード。
- * - Basic認証のトークンがlocalStorageにない、または不正 → /admin/login
+ * - Basic認証の資格情報をメモリに持っていない、または不正 → /admin/login
  * - 運営者 → children 表示
  */
 export default function OperatorGuard({
@@ -18,7 +19,7 @@ export default function OperatorGuard({
   const location = useLocation();
 
   useEffect(() => {
-    const adminAuth = localStorage.getItem('adminAuth');
+    const adminAuth = getAdminAuth();
     if (!adminAuth) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setState('not-operator');

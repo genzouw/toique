@@ -283,7 +283,8 @@ export const submissions = pgTable(
 // Contacts (Toique 運営者向け問い合わせ)
 // -----------------------------
 // 契約者・見込み客からの問い合わせを保存。
-// 閲覧は OPERATOR_EMAILS に登録された運営者のみ。
+// 閲覧は運営者画面の Basic 認証（ADMIN_USERNAME / ADMIN_PASSWORD）を通った運営者のみ
+// （middleware/auth.ts の requireOperator）。OPERATOR_EMAILS は新着の通知メールの宛先で、閲覧の可否には関わらない。
 export const contacts = pgTable('contacts', {
   id: uuid('id').primaryKey().defaultRandom(),
   // ログイン済みユーザーからの問い合わせなら紐付け。未ログインは null

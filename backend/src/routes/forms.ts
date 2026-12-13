@@ -4,7 +4,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import db from '../db.js';
 import { forms, lineChannels } from '../schema.js';
 import { checkQuota } from '../lib/quota.js';
-import { FormSchemaDef } from '../lib/forms/types.js';
+import { FormSchemaInput } from '../lib/forms/types.js';
 import { idParam, jsonBody, uuidSchema } from '../lib/validation.js';
 
 // 名前・キーワードの長さの上限は、本番の既存データの最大長を確かめてから別途決める（Issue #1124）
@@ -47,7 +47,7 @@ const formColumns = {
 const app = new Hono();
 
 function validateSchema(schema: unknown): string | null {
-  const result = FormSchemaDef.safeParse(schema);
+  const result = FormSchemaInput.safeParse(schema);
   if (!result.success) {
     return result.error.issues
       .map((i) => i.path.join('.') + ': ' + i.message)
@@ -93,6 +93,10 @@ app.post('/', jsonBody(formCreateBody), async (c) => {
   const tenant = c.get('tenant');
   const body = c.req.valid('json');
 
+  // 入力だけで決まる検証は、DB を読む前に行う
+  const schemaError = validateSchema(body.schema);
+  if (schemaError) return c.text(schemaError, 400);
+
   // line_channel がテナント配下かを確認
   const [channel] = await db
     .select({ id: lineChannels.id })
@@ -112,9 +116,6 @@ app.post('/', jsonBody(formCreateBody), async (c) => {
   if (!quota.allowed) {
     return c.json({ error: 'フォームの作成上限に達しています', ...quota }, 403);
   }
-
-  const schemaError = validateSchema(body.schema);
-  if (schemaError) return c.text(schemaError, 400);
 
   const [created] = await db
     .insert(forms)

@@ -1,4 +1,5 @@
 import { API_BASE_URL } from './api-base-url';
+import { getAdminAuth } from './admin-auth';
 
 /**
  * API が 2xx 以外を返したときの例外。message は従来どおり `API error: <status> <本文>` とし、
@@ -41,7 +42,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   };
 
   if (path.startsWith('/api/v1/admin/')) {
-    const adminAuth = localStorage.getItem('adminAuth');
+    const adminAuth = getAdminAuth();
     if (adminAuth) {
       headers['Authorization'] = `Basic ${adminAuth}`;
     }
