@@ -48,7 +48,8 @@
   - 新規 submission 受信時の通知先設定
   - テナント別に設定可能
 - [ ] **セッションタイムアウト対応**
-  - 72h 経過した session の自動 abandoned 化 (cron/バッチ)
+  - 期限 (`expires_at`。最後の回答から 72h) を過ぎた session の自動 abandoned 化 (cron/バッチ)
+    - 回答の受け付けは、期限を過ぎた時点で止まる (`findActiveSession()` が期限切れの session を返さない)。残るのは `in_progress` のままの行の後片付け
   - リマインドメッセージ
 
 ### 中長期 (Phase 4 以降)

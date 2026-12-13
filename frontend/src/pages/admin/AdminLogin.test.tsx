@@ -1,9 +1,10 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { BrowserRouter } from 'react-router';
+import { BrowserRouter, MemoryRouter } from 'react-router';
 import AdminLogin from './AdminLogin';
 import { api } from '../../lib/api';
+import { clearAdminAuth, getAdminAuth } from '../../lib/admin-auth';
 
 vi.mock('../../lib/api', () => ({
   api: {
@@ -23,7 +24,9 @@ vi.mock('react-router', async (importOriginal) => {
 describe('AdminLogin', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearAdminAuth();
     window.localStorage.clear();
+    window.sessionStorage.clear();
   });
 
   it('renders correctly', () => {
@@ -63,7 +66,7 @@ describe('AdminLogin', () => {
     expect(
       screen.queryByText('IDまたはパスワードが正しくありません。'),
     ).not.toBeInTheDocument();
-    expect(window.localStorage.getItem('adminAuth')).toBeNull();
+    expect(getAdminAuth()).toBeNull();
 
     // Fill in credentials
     const usernameInput = screen.getByLabelText(/ユーザーID/, {
@@ -92,8 +95,10 @@ describe('AdminLogin', () => {
       ).toBeInTheDocument();
     });
 
-    // Check localStorage was cleared
-    expect(window.localStorage.getItem('adminAuth')).toBeNull();
+    // 認証に失敗した資格情報は保持しない
+    expect(getAdminAuth()).toBeNull();
+    expect(window.localStorage).toHaveLength(0);
+    expect(window.sessionStorage).toHaveLength(0);
 
     // Check navigation didn't happen
     expect(mockNavigate).not.toHaveBeenCalled();
@@ -131,19 +136,67 @@ describe('AdminLogin', () => {
     await user.click(screen.getByRole('button', { name: 'ログイン' }));
 
     await waitFor(() => {
-      // Check localStorage was set
-      expect(window.localStorage.getItem('adminAuth')).toBe(
-        'YWRtaW46Y29ycmVjdHBhc3N3b3Jk',
-      );
-
       // Check navigation happened
       expect(mockNavigate).toHaveBeenCalledWith('/admin', { replace: true });
     });
+
+    // 資格情報はメモリにだけ持ち、ブラウザのストレージには書かない
+    expect(getAdminAuth()).toBe('YWRtaW46Y29ycmVjdHBhc3N3b3Jk');
+    expect(window.localStorage).toHaveLength(0);
+    expect(window.sessionStorage).toHaveLength(0);
 
     // No error should be shown
     expect(
       screen.queryByText('IDまたはパスワードが正しくありません。'),
     ).not.toBeInTheDocument();
+  });
+
+  async function loginFrom(from: unknown) {
+    const user = userEvent.setup();
+    vi.mocked(api.getAdminMe).mockResolvedValueOnce({
+      user: { id: '1', email: 'admin@example.com', name: 'admin' },
+    });
+
+    render(
+      <MemoryRouter
+        initialEntries={[{ pathname: '/admin/login', state: { from } }]}
+      >
+        <AdminLogin />
+      </MemoryRouter>,
+    );
+
+    await user.type(
+      screen.getByLabelText(/ユーザーID/, { selector: 'input' }),
+      'admin',
+    );
+    await user.type(
+      screen.getByLabelText(/パスワード/, { selector: 'input' }),
+      'correctpassword',
+    );
+    await user.click(screen.getByRole('button', { name: 'ログイン' }));
+  }
+
+  it('ログイン後は OperatorGuard が渡した運営者画面の元のページへ戻る', async () => {
+    await loginFrom({
+      pathname: '/admin/contacts/c1',
+      search: '?page=2',
+      hash: '#reply',
+    });
+
+    await waitFor(() => {
+      expect(mockNavigate).toHaveBeenCalledWith(
+        '/admin/contacts/c1?page=2#reply',
+        { replace: true },
+      );
+    });
+  });
+
+  it('元のページが運営者画面の配下でなければ運営者画面のホームへ移る', async () => {
+    await loginFrom({ pathname: '/dashboard', search: '', hash: '' });
+
+    await waitFor(() => {
+      expect(mockNavigate).toHaveBeenCalledWith('/admin', { replace: true });
+    });
   });
 
   it('toggles password visibility when the toggle button is clicked', async () => {

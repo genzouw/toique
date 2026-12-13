@@ -8,6 +8,7 @@ import {
   tenants,
   forms,
   lineSessions,
+  submissions,
 } from '../../schema.js';
 import { handleLineEvent } from './event-handler.js';
 import type { LineMessageEvent } from './types.js';
@@ -104,6 +105,114 @@ describe('handleLineEvent', () => {
       .where(eq(lineUsers.lineChannelId, channel.id));
     expect(users).toHaveLength(1);
     expect(users[0]!.lineUserId).toBe(TEST_USER_ID);
+  });
+
+  it('アーカイブしたフォームの入力中のユーザーからのメッセージを、回答として登録しない', async () => {
+    const channel = await getTestChannel();
+    const [lineUser] = await db
+      .insert(lineUsers)
+      .values({ lineChannelId: channel.id, lineUserId: TEST_USER_ID })
+      .returning();
+    const [form] = await db
+      .insert(forms)
+      .values({
+        tenantId,
+        lineChannelId: channel.id,
+        name: 'Archived Form',
+        status: 'archived',
+        triggerKeyword: 'start',
+        schema: {
+          steps: {
+            s1: { type: 'text', field: 'f1', prompt: 'p', next: 'done' },
+            done: { type: 'end', thanks: 'thanks' },
+          },
+          startStep: 's1',
+        },
+      })
+      .returning();
+    // 最後のステップで止まっている。フォームが公開中なら、次のメッセージで回答が登録される
+    await db.insert(lineSessions).values({
+      lineUserId: lineUser!.id,
+      formId: form!.id,
+      currentStep: 's1',
+      status: 'in_progress',
+      answers: {},
+      expiresAt: new Date(Date.now() + 100000),
+    });
+
+    await handleLineEvent(channel, {
+      type: 'message',
+      replyToken: 'rt-archived',
+      source: { type: 'user', userId: TEST_USER_ID },
+      timestamp: Date.now(),
+      message: {
+        type: 'text',
+        id: 'm-archived',
+        text: '営業時間を教えてください',
+      },
+    });
+
+    const subs = await db
+      .select()
+      .from(submissions)
+      .where(eq(submissions.formId, form!.id));
+    expect(subs).toHaveLength(0);
+    const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
+    expect(fetchMock).toHaveBeenCalledTimes(0);
+  });
+
+  it('期限切れのセッションが残っていても、トリガーキーワードで最初から開始し直す', async () => {
+    const channel = await getTestChannel();
+    const [lineUser] = await db
+      .insert(lineUsers)
+      .values({ lineChannelId: channel.id, lineUserId: TEST_USER_ID })
+      .returning();
+    const [form] = await db
+      .insert(forms)
+      .values({
+        tenantId,
+        lineChannelId: channel.id,
+        name: 'Expiring Form',
+        status: 'published',
+        triggerKeyword: 'start',
+        schema: {
+          steps: {
+            s1: { type: 'text', field: 'f1', prompt: 'first', next: 's2' },
+            s2: { type: 'text', field: 'f2', prompt: 'second', next: 'done' },
+            done: { type: 'end', thanks: 'thanks' },
+          },
+          startStep: 's1',
+        },
+      })
+      .returning();
+    await db.insert(lineSessions).values({
+      lineUserId: lineUser!.id,
+      formId: form!.id,
+      currentStep: 's2',
+      status: 'in_progress',
+      answers: { f1: 'old' },
+      expiresAt: new Date(Date.now() - 1000),
+    });
+
+    await handleLineEvent(channel, {
+      type: 'message',
+      replyToken: 'rt-restart',
+      source: { type: 'user', userId: TEST_USER_ID },
+      timestamp: Date.now(),
+      message: { type: 'text', id: 'm-restart', text: 'start' },
+    });
+
+    const [session] = await db
+      .select()
+      .from(lineSessions)
+      .where(eq(lineSessions.lineUserId, lineUser!.id));
+    expect(session!.status).toBe('in_progress');
+    expect(session!.currentStep).toBe('s1');
+    expect(session!.answers).toEqual({});
+    expect(session!.expiresAt.getTime()).toBeGreaterThan(Date.now());
+    const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
+    const reqBody = JSON.parse(fetchMock.mock.calls[0]![1].body);
+    expect(reqBody.messages[0].text).toBe('first');
   });
 
   it('abandons active session on cancellation keywords (Fluid Context Switching)', async () => {
