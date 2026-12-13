@@ -70,7 +70,7 @@ services:
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_dummy}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-whsec_dummy}
       STRIPE_PRO_PRICE_ID: ${STRIPE_PRO_PRICE_ID:-price_dummy}
-      # 運営者エリアを使う場合はここに自分のメールを入れる
+      # 問い合わせの新着を通知するメールの宛先 (カンマ区切り)。運営者エリアへのログインには使わない
       OPERATOR_EMAILS: ${OPERATOR_EMAILS:-}
       # Stripe 課金なしで Pro 相当として扱う dogfooding 用 email (カンマ区切り)。
       # 未設定なら dogfooding 機能は無効。本番値は GH Actions Secrets で管理する。
