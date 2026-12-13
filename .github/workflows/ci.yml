@@ -134,6 +134,8 @@ jobs:
         run: bun test scripts/lib/forbidden-paths.test.mjs
       - name: Run check-database-connection.mjs regression test
         run: bun test scripts/lib/check-database-connection.test.mjs
+      - name: Run apply-template.sh regression test
+        run: bun test scripts/apply-template.test.mjs
       - name: Run detect-secrets-diff (new-secrets.jq) regression test
         run: bun test scripts/detect-secrets-diff.test.mjs
       - name: Run backup/restore-test.sh regression test

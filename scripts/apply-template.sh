@@ -67,9 +67,13 @@ COMMON_FILES=(
 )
 
 # (2) Husky設定（対象プロジェクトに husky を導入する場合にコピー）
+# フックが "$(dirname "$0")/../" から読むファイルも含める。欠けるとフックが
+# 読み込みに失敗し、適用先のすべてのコミットが止まる。
 HUSKY_FILES=(
   ".husky/pre-commit"
   ".husky/commit-msg"
+  "scripts/lib/forbidden-paths.sh"
+  "scripts/lib/check-database-connection.mjs"
 )
 
 # (3) リポジトリ個別調整が推奨されるワークフロー
