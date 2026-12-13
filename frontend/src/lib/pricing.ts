@@ -3,7 +3,7 @@
  *
  * `PLAN_PRICES` の数値は `backend/src/lib/plan-config.ts` の `PLAN_PRICES` と
  * 必ず一致させること。乖離するとマーケUI上の表示金額と実際の請求金額に
- * 矛盾が生じる。
+ * 矛盾が生じる。一致は `pages/__tests__/Pricing.test.tsx` が検査する。
  */
 export type PlanId = 'free' | 'pro';
 

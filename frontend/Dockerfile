@@ -13,6 +13,9 @@ COPY frontend/package.json frontend/bun.lock ./
 RUN --mount=type=cache,target=/root/.bun,sharing=locked bun install --frozen-lockfile
 COPY frontend/ .
 COPY .prettierrc .
+# テストが料金と上限の表示を backend の値と突き合わせるために読む。
+# /app/src から ../../backend で参照する位置に置く。
+COPY backend/src/lib/plan-config.ts /backend/src/lib/
 
 # ローカル開発用
 FROM base AS dev
