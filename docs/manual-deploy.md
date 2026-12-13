@@ -104,7 +104,7 @@ export DATABASE_URL="$(gcloud secrets versions access latest --secret=DATABASE_U
 psql "$DATABASE_URL" -c \
   'CREATE INDEX CONCURRENTLY IF NOT EXISTS "INDEX_NAME" ON "TABLE_NAME" ("COLUMN_NAME");'
 
-# 2) drizzle-kit migrate は IF NOT EXISTS により skip され、ロック発生なしで完了
+# 2) drizzle-kit migrate では IF NOT EXISTS により作成が skip される (テーブルの SHARE ロックは取るため、書き込み中のトランザクションがあれば待つ)
 (cd backend && bun install --frozen-lockfile && bunx drizzle-kit migrate)
 
 unset DATABASE_URL

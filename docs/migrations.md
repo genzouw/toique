@@ -1,13 +1,22 @@
 # データベースマイグレーション運用ガイド
 
 Drizzle ORM (`drizzle-kit migrate`) でのマイグレーション運用ルールをまとめる。
-特に PostgreSQL の `CREATE INDEX` / `DROP INDEX` は **テーブル排他ロック** を取るため、本番で安全に運用するためのルールを定める。
+特に PostgreSQL の `CREATE INDEX` / `DROP INDEX` は **テーブルをロックして他の操作を止める** ため、本番で安全に運用するためのルールを定める。
 
 ## 背景
 
 - `drizzle-kit migrate` はマイグレーションファイルを **1 トランザクション内** で実行する。
 - PostgreSQL の `CREATE INDEX CONCURRENTLY` / `DROP INDEX CONCURRENTLY` は **トランザクション内では実行できない** という制約がある。
-- そのため、`CREATE INDEX` をマイグレーション SQL にそのまま書くとテーブルに `AccessExclusiveLock` がかかり、本番では書き込みがブロックされる。
+- そのため、マイグレーション SQL には `CONCURRENTLY` なしで書くことになり、実行中は次のロックがテーブルにかかる。
+
+| 操作（`CONCURRENTLY` なし） | テーブルにかかるロック | 止まる操作                       |
+| :-------------------------- | :--------------------- | :------------------------------- |
+| `CREATE INDEX`              | `SHARE`                | 書き込み（読み取りは止まらない） |
+| `DROP INDEX`                | `ACCESS EXCLUSIVE`     | 読み取りと書き込み               |
+
+ロックはトランザクションの終了まで保持される。`drizzle-kit migrate` は未適用のマイグレーションをまとめて 1 トランザクションで実行するため、後続の文がすべて終わるまで解放されない。
+
+PostgreSQL の文書: [CREATE INDEX](https://www.postgresql.org/docs/18/sql-createindex.html) / [DROP INDEX](https://www.postgresql.org/docs/18/sql-dropindex.html) / [Explicit Locking](https://www.postgresql.org/docs/18/explicit-locking.html)
 
 参考: Issue #352
 
@@ -18,7 +27,7 @@ Drizzle ORM (`drizzle-kit migrate`) でのマイグレーション運用ルー�
 `drizzle-kit generate` で生成された SQL のうち、インデックス操作は以下のように手動で書き換える。
 
 ```sql
--- 生成された SQL（NG: ロック発生 + 再適用で衝突）
+-- 生成された SQL（NG: 再適用で衝突）
 CREATE INDEX "forms_tenant_id_idx" ON "forms" USING btree ("tenant_id");
 DROP INDEX "old_idx";
 
@@ -28,6 +37,8 @@ DROP INDEX IF EXISTS "old_idx";
 ```
 
 CI の `scripts/check-migrations.sh` が `IF NOT EXISTS` / `IF EXISTS` を強制チェックする。
+
+`IF NOT EXISTS` / `IF EXISTS` は再適用時の衝突を防ぐためのもので、インデックスを実際に作成・削除するときのロックは変わらない。
 
 ### 1b. マイグレーションと `meta/_journal.json` を常に一致させる
 
@@ -93,8 +104,10 @@ PR 作成
   ↓
 PR をマージ → CI/CD で drizzle-kit migrate
   ↓
-IF NOT EXISTS により skip され、ロックは発生しない
+IF NOT EXISTS により作成は skip される（SHARE ロックは取る）
 ```
+
+作成が skip される場合も、`CREATE INDEX IF NOT EXISTS` はテーブルの `SHARE` ロックを取る（PostgreSQL 18.7 で確認）。インデックスの構築は走らないが、そのテーブルに書き込み中のトランザクションがあれば終了を待ち、待っている間は後続の書き込みも待たされる。
 
 事前手動適用の手順は `docs/manual-deploy.md` を参照。
 
