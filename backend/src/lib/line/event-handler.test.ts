@@ -10,9 +10,16 @@ import {
   lineSessions,
 } from '../../schema.js';
 import { handleLineEvent } from './event-handler.js';
+import { findActiveSession } from '../forms/engine.js';
 import type { LineFollowEvent, LineMessageEvent } from './types.js';
 
 import { randomUUID } from 'node:crypto';
+
+// 並行した入力との競合を再現するため、findActiveSession だけを差し替えられるようにする。既定では本物を呼ぶ
+vi.mock('../forms/engine.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../forms/engine.js')>();
+  return { ...actual, findActiveSession: vi.fn(actual.findActiveSession) };
+});
 
 const TEST_SECRET = 'sec';
 const TEST_TOKEN = 'tok';
@@ -443,5 +450,106 @@ describe('handleLineEvent', () => {
       .from(inboundMessages)
       .where(eq(inboundMessages.lineChannelId, channel.id));
     expect(saved).toHaveLength(0);
+  });
+
+  // 「form B」をトリガーにする 1 ステップのフォームを作る
+  async function seedFormB(channelRowId: string) {
+    const [formB] = await db
+      .insert(forms)
+      .values({
+        tenantId,
+        lineChannelId: channelRowId,
+        name: 'Form B',
+        status: 'published',
+        triggerKeyword: 'form B',
+        schema: {
+          startStep: 'b1',
+          steps: {
+            b1: { type: 'text', field: 'fb', prompt: 'Prompt B', next: 'end' },
+          },
+        },
+      })
+      .returning();
+    return formB!;
+  }
+
+  // findActiveSession が進行中のセッションを読んだ直後に、並行した入力がそれを確定した状態を作る
+  function completeActiveSessionRightAfterRead(
+    afterComplete?: () => Promise<void>,
+  ) {
+    vi.mocked(findActiveSession).mockImplementationOnce(
+      async (lineUserRowId) => {
+        const actual =
+          await vi.importActual<typeof import('../forms/engine.js')>(
+            '../forms/engine.js',
+          );
+        const stale = await actual.findActiveSession(lineUserRowId);
+        await db
+          .update(lineSessions)
+          .set({ status: 'completed' })
+          .where(eq(lineSessions.lineUserId, lineUserRowId));
+        await afterComplete?.();
+        return stale;
+      },
+    );
+  }
+
+  it('starts the triggered form even if a concurrent answer completed the active session first', async () => {
+    const channel = await getTestChannel();
+    const lineUser = await seedSessionAtFirstStep(channel.id);
+    const formB = await seedFormB(channel.id);
+    completeActiveSessionRightAfterRead();
+
+    await handleLineEvent(channel, textEvent('wh-trigger-b', 'form B'));
+
+    const sessions = await db
+      .select()
+      .from(lineSessions)
+      .where(eq(lineSessions.lineUserId, lineUser.id));
+    const sB = sessions.find((s) => s.formId === formB.id);
+    expect(sB?.status).toBe('in_progress');
+    expect(sB?.currentStep).toBe('b1');
+    // 確定したセッションを abandoned で上書きしない
+    expect(sessions.find((s) => s.formId !== formB.id)?.status).toBe(
+      'completed',
+    );
+
+    const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const reqBody = JSON.parse(fetchMock.mock.calls[0]![1].body);
+    expect(reqBody.messages[0].text).toBe('Prompt B');
+  });
+
+  it('does not restart the triggered form if another input already started it', async () => {
+    const channel = await getTestChannel();
+    const lineUser = await seedSessionAtFirstStep(channel.id);
+    const formB = await seedFormB(channel.id);
+    // 同時に届いた別の入力が、先に B を始めて回答を 1 つ進めた状態
+    completeActiveSessionRightAfterRead(async () => {
+      await db.insert(lineSessions).values({
+        lineUserId: lineUser.id,
+        formId: formB.id,
+        currentStep: 'b1',
+        status: 'in_progress',
+        answers: { kept: 'yes' },
+        expiresAt: new Date(Date.now() + 100000),
+      });
+    });
+
+    await handleLineEvent(channel, textEvent('wh-trigger-b-2', 'form B'));
+
+    const [sB] = await db
+      .select()
+      .from(lineSessions)
+      .where(
+        and(
+          eq(lineSessions.lineUserId, lineUser.id),
+          eq(lineSessions.formId, formB.id),
+        ),
+      );
+    expect(sB?.answers).toEqual({ kept: 'yes' });
+
+    const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
+    expect(fetchMock).toHaveBeenCalledTimes(0);
   });
 });

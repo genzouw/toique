@@ -143,7 +143,14 @@ export async function handleLineEvent(
       // 古いコンテキストに縛り付けるのではなく、現在のセッションを放棄して直ちに新しい意図へ移行すべき。
       const newForm = await findFormByTrigger(channel.id, normalizedText);
       if (newForm && newForm.id !== active.form.id) {
-        if (!(await abandonSession(active.session.id))) return;
+        // 並行した入力が先に現在のセッションを閉じていても、この入力の意図は新しいフォームを始めることなので、
+        // 進行中のセッションが他に無ければ始める。別の入力がすでに進行中のセッションを始めていれば、ここでは始めない
+        if (
+          !(await abandonSession(active.session.id)) &&
+          (await findActiveSession(lineUser.id))
+        ) {
+          return;
+        }
 
         const outcome = await startSession(lineUser, newForm);
         if (outcome.replyMessages.length > 0) {
