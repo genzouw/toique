@@ -6,6 +6,7 @@ import {
   inboundMessages,
   lineSessions,
 } from '../../schema.js';
+import { logger } from '../logger.js';
 import { replyMessage } from './client.js';
 import type { LineWebhookEvent } from './types.js';
 import {
@@ -65,7 +66,16 @@ async function recordInboundEvent(
       target: [inboundMessages.lineChannelId, inboundMessages.webhookEventId],
     })
     .returning({ id: inboundMessages.id });
-  return inserted.length > 0;
+  if (inserted.length === 0) {
+    // 一意インデックスが想定外の場面で効いたときに気づけるよう、処理しなかったことを残す
+    logger.info('[line-webhook] skipped duplicate event', {
+      lineChannelId: channel.id,
+      webhookEventId: event.webhookEventId,
+      eventType: event.type,
+    });
+    return false;
+  }
+  return true;
 }
 
 /**

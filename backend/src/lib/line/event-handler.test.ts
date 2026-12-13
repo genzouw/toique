@@ -12,6 +12,7 @@ import {
 import { handleLineEvent } from './event-handler.js';
 import { findActiveSession } from '../forms/engine.js';
 import { encodePostbackData } from '../forms/messages.js';
+import { logger } from '../logger.js';
 import type {
   LineFollowEvent,
   LineMessageEvent,
@@ -68,6 +69,7 @@ describe('handleLineEvent', () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     // cascade で lineChannels, lineUsers, inboundMessages も消える
     await db.delete(tenants).where(eq(tenants.id, tenantId));
   });
@@ -336,9 +338,21 @@ describe('handleLineEvent', () => {
     const channel = await getTestChannel();
     const lineUser = await seedSessionAtFirstStep(channel.id);
     const event = textEvent('wh-redelivered', 'answer');
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
 
     await handleLineEvent(channel, event);
     await handleLineEvent(channel, event);
+
+    // 処理しなかった 2 回目をログに残す
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(info).toHaveBeenCalledWith(
+      '[line-webhook] skipped duplicate event',
+      {
+        lineChannelId: channel.id,
+        webhookEventId: 'wh-redelivered',
+        eventType: 'message',
+      },
+    );
 
     const saved = await db
       .select()

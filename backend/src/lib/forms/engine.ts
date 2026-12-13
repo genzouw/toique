@@ -9,6 +9,7 @@ import {
 } from '../../schema.js';
 import { checkQuota } from '../quota.js';
 import { isDogfoodingTenant } from '../dogfooding.js';
+import { logger } from '../logger.js';
 import type { LineMessage } from '../line/client.js';
 import { buildStepMessages, parsePostbackData } from './messages.js';
 import { type FormStep, parseFormSchema } from './types.js';
@@ -32,7 +33,17 @@ export type EngineOutcome = {
 
 // 並行した別の入力がセッションを先に進めた・閉じたため、この入力では何もしなかったことを表す。
 // 返信も、先に処理した側が送るので、ここでは送らない。
-function superseded(): EngineOutcome {
+// 返信が無いことを後から追えるよう、捨てた入力をログに残す
+function superseded(
+  lineUser: LineUser,
+  form: Form,
+  expectedStep: string,
+): EngineOutcome {
+  logger.info('[forms] skipped input superseded by a concurrent input', {
+    lineUserId: lineUser.id,
+    formId: form.id,
+    expectedStep,
+  });
   return { replyMessages: [], completed: false };
 }
 
@@ -198,7 +209,9 @@ export async function advanceSession(
       ),
     )
     .returning({ id: lineSessions.id });
-  if (advanced.length === 0) return superseded();
+  if (advanced.length === 0) {
+    return superseded(lineUser, form, session.currentStep);
+  }
 
   return {
     replyMessages: buildStepMessages(nextStepId, nextStep),
@@ -255,7 +268,7 @@ async function finalize(
       .set({ status: 'completed', answers, updatedAt: sql`now()` })
       .where(sessionAtStep(lineUser, form, expectedStep))
       .returning({ id: lineSessions.id });
-    if (closed.length === 0) return superseded();
+    if (closed.length === 0) return superseded(lineUser, form, expectedStep);
     return {
       replyMessages: [
         {
@@ -290,7 +303,7 @@ async function finalize(
     });
     return true;
   });
-  if (!finalized) return superseded();
+  if (!finalized) return superseded(lineUser, form, expectedStep);
 
   return {
     replyMessages: [{ type: 'text', text: endStep.thanks }],

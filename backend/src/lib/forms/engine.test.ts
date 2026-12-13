@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import db from '../../db.js';
 import {
@@ -17,6 +17,7 @@ import {
 } from './engine.js';
 import { encodePostbackData } from './messages.js';
 import type { FormSchema } from './types.js';
+import { logger } from '../logger.js';
 
 const sampleSchema: FormSchema = {
   startStep: 'category',
@@ -115,6 +116,7 @@ describe('forms engine', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await cleanup();
   });
 
@@ -315,6 +317,7 @@ describe('forms engine', () => {
     await startSession(lineUser!, form!);
 
     const active = await findActiveSession(lineUserRowId);
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
     const [a, b] = await Promise.all([
       advanceSession(lineUser!, form!, active!.session, {
         kind: 'postback',
@@ -339,6 +342,13 @@ describe('forms engine', () => {
     expect(updated?.session.answers).toEqual({
       category: a.replyMessages.length > 0 ? 'watch' : 'bag',
     });
+
+    // 進めなかった側の入力をログに残す
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(info).toHaveBeenCalledWith(
+      '[forms] skipped input superseded by a concurrent input',
+      { lineUserId: lineUserRowId, formId, expectedStep: 'category' },
+    );
   });
 
   it('advanceSession does nothing when the session was already completed', async () => {
@@ -360,6 +370,7 @@ describe('forms engine', () => {
       kind: 'text',
       text: 'ロレックス',
     });
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
     const r = await advanceSession(lineUser!, form!, stale, {
       kind: 'text',
       text: 'オメガ',
@@ -375,5 +386,9 @@ describe('forms engine', () => {
       category: 'watch',
       brand: 'ロレックス',
     });
+    expect(info).toHaveBeenCalledWith(
+      '[forms] skipped input superseded by a concurrent input',
+      { lineUserId: lineUserRowId, formId, expectedStep: 'brand' },
+    );
   });
 });
