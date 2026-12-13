@@ -58,7 +58,7 @@ async function recordInboundEvent(
       eventType: event.type,
       messageType: message?.messageType ?? null,
       text: message?.text ?? null,
-      rawEvent: event as unknown as Record<string, unknown>,
+      rawEvent: event,
       webhookEventId: event.webhookEventId,
     })
     .onConflictDoNothing({
