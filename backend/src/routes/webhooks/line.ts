@@ -26,11 +26,16 @@ async function processEvents(
     // その代わり、元の配信が処理の前に失敗したイベントは、再送されても取り戻せない。
     // webhookEventId で重複を判定できるようになったら (#1219)、この分岐を見直す。
     if (event.deliveryContext?.isRedelivery === true) {
-      logger.warn('[line-webhook] skipped redelivered event', {
-        channelId: channel.id,
-        webhookEventId: event.webhookEventId,
-        type: event.type,
-      });
+      // このイベントの記録はこのログだけなので、1 行で出す。オブジェクトのまま渡すと複数行になり、
+      // Cloud Logging でメッセージ名と webhookEventId が別のエントリに分かれる。
+      logger.warn(
+        '[line-webhook] skipped redelivered event',
+        JSON.stringify({
+          channelId: channel.id,
+          webhookEventId: event.webhookEventId,
+          type: event.type,
+        }),
+      );
       continue;
     }
     try {

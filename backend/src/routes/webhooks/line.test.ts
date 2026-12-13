@@ -156,7 +156,7 @@ describe('Line Webhook Route', () => {
     ).toEqual(['token-2']);
     expect(warnSpy).toHaveBeenCalledWith(
       '[line-webhook] skipped redelivered event',
-      { channelId: 'test-channel', webhookEventId: 'event-1', type: 'message' },
+      '{"channelId":"test-channel","webhookEventId":"event-1","type":"message"}',
     );
   });
 });
