@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { Shield } from 'lucide-react';
 import { api } from '../../lib/api';
 import { clearAdminAuth, setAdminAuth } from '../../lib/admin-auth';
@@ -8,8 +8,23 @@ import LoadingButton from '../../components/LoadingButton';
 import { AuthField } from '../../components/AuthField';
 import ErrorAlert from '../../components/ErrorAlert';
 
+type LocationState = {
+  from?: { pathname: string; search: string; hash: string };
+};
+
+/**
+ * ログイン後の移動先。OperatorGuard が渡す元の画面が運営者画面の配下なら
+ * そこへ戻し、それ以外は運営者画面のホームへ移る。
+ */
+function resolveRedirectTo(state: unknown): string {
+  const from = (state as LocationState | null)?.from;
+  if (!from?.pathname.startsWith('/admin/')) return '/admin';
+  return `${from.pathname}${from.search}${from.hash}`;
+}
+
 export default function AdminLogin() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -30,7 +45,7 @@ export default function AdminLogin() {
 
       // Verify credentials
       await api.getAdminMe();
-      void navigate('/admin', { replace: true });
+      void navigate(resolveRedirectTo(location.state), { replace: true });
     } catch {
       clearAdminAuth();
       setError('IDまたはパスワードが正しくありません。');
