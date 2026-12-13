@@ -304,11 +304,17 @@ describe('handleLineEvent (unsend)', () => {
     };
   }
 
-  function unsendEvent(messageId: string): LineUnsendEvent {
+  // 取り消した時刻。処理した時刻ではなくこの値が unsent_at に入ることを確かめるため、現在時刻から離しておく
+  const UNSENT_AT = new Date('2026-01-02T03:04:05.678Z');
+
+  function unsendEvent(
+    messageId: string,
+    unsentAt: Date = UNSENT_AT,
+  ): LineUnsendEvent {
     return {
       type: 'unsend',
       source: { type: 'user', userId: TEST_USER_ID },
-      timestamp: Date.now(),
+      timestamp: unsentAt.getTime(),
       unsend: { messageId },
     };
   }
@@ -365,7 +371,7 @@ describe('handleLineEvent (unsend)', () => {
 
     const unsent = await findMessage(channelA.id, messageId);
     expect(unsent.text).toBeNull();
-    expect(unsent.unsentAt).toBeInstanceOf(Date);
+    expect(unsent.unsentAt).toEqual(UNSENT_AT);
     expect(JSON.stringify(unsent.rawEvent)).not.toContain('090-1234-5678');
     expect((unsent.rawEvent as { message: unknown }).message).toEqual({
       id: messageId,
@@ -426,7 +432,7 @@ describe('handleLineEvent (unsend)', () => {
       type: 'location',
     });
     expect(unsent.messageType).toBe('location');
-    expect(unsent.unsentAt).toBeInstanceOf(Date);
+    expect(unsent.unsentAt).toEqual(UNSENT_AT);
   });
 
   it('keeps the first unsent_at when the same unsend is delivered twice', async () => {
@@ -435,15 +441,15 @@ describe('handleLineEvent (unsend)', () => {
       channelA,
       messageEvent({ type: 'text', id: messageId, text: 'twice' }),
     );
-    await handleLineEvent(channelA, unsendEvent(messageId));
-    const first = (await findMessage(channelA.id, messageId)).unsentAt;
-    expect(first).toBeInstanceOf(Date);
+    await handleLineEvent(channelA, unsendEvent(messageId, UNSENT_AT));
+    await handleLineEvent(
+      channelA,
+      unsendEvent(messageId, new Date(UNSENT_AT.getTime() + 60_000)),
+    );
 
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    await handleLineEvent(channelA, unsendEvent(messageId));
-
-    const second = (await findMessage(channelA.id, messageId)).unsentAt;
-    expect(second).toEqual(first);
+    expect((await findMessage(channelA.id, messageId)).unsentAt).toEqual(
+      UNSENT_AT,
+    );
   });
 
   it('logs a warning when no message matches and leaves other rows unchanged', async () => {
@@ -470,6 +476,18 @@ describe('handleLineEvent (unsend)', () => {
 
     await expect(handleLineEvent(channelA, event)).rejects.toThrow(
       'LINE unsend event has no messageId',
+    );
+  });
+
+  it('throws when the unsend event has no timestamp', async () => {
+    const event = {
+      type: 'unsend',
+      source: { type: 'user', userId: TEST_USER_ID },
+      unsend: { messageId: `m-${randomUUID()}` },
+    } as unknown as LineUnsendEvent;
+
+    await expect(handleLineEvent(channelA, event)).rejects.toThrow(
+      'LINE unsend event has no timestamp',
     );
   });
 });

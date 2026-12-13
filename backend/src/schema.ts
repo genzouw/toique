@@ -184,7 +184,7 @@ export const inboundMessages = pgTable(
     receivedAt: timestamp('received_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
-    // LINE の unsend イベントで送信が取り消された時刻。取り消し時に text と raw_event の本文を消す
+    // LINE の unsend イベントで送信が取り消された時刻（unsend イベントの timestamp）。取り消し時に text と raw_event の本文を消す
     unsentAt: timestamp('unsent_at', { withTimezone: true }),
   },
   (t) => [

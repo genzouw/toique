@@ -9,7 +9,7 @@ import {
 } from '../../schema.js';
 import { replyMessage } from './client.js';
 import { logger } from '../logger.js';
-import type { LineWebhookEvent } from './types.js';
+import type { LineUnsendEvent, LineWebhookEvent } from './types.js';
 import {
   startSession,
   advanceSession,
@@ -48,11 +48,17 @@ async function upsertLineUser(
  */
 async function markMessageUnsent(
   channel: Channel,
-  messageId: string | undefined,
+  event: LineUnsendEvent,
 ): Promise<void> {
+  const messageId = event.unsend?.messageId;
   if (typeof messageId !== 'string' || messageId === '') {
     throw new Error('LINE unsend event has no messageId');
   }
+  if (!Number.isFinite(event.timestamp)) {
+    throw new Error('LINE unsend event has no timestamp');
+  }
+  // 処理した時刻ではなく、利用者が取り消した時刻（unsend イベントの timestamp）を残す
+  const unsentAt = new Date(event.timestamp);
 
   const message = sql`${inboundMessages.rawEvent} -> 'message'`;
   const updated = await db
@@ -61,7 +67,7 @@ async function markMessageUnsent(
       text: null,
       rawEvent: sql`jsonb_set(${inboundMessages.rawEvent}, '{message}', jsonb_build_object('id', ${message} -> 'id', 'type', ${message} -> 'type'))`,
       // 同じ unsend が再送されても、最初に取り消した時刻を残す
-      unsentAt: sql`coalesce(${inboundMessages.unsentAt}, now())`,
+      unsentAt: sql`coalesce(${inboundMessages.unsentAt}, ${unsentAt.toISOString()}::timestamptz)`,
     })
     .where(
       and(
@@ -239,7 +245,7 @@ export async function handleLineEvent(
   }
 
   if (event.type === 'unsend') {
-    await markMessageUnsent(channel, event.unsend?.messageId);
+    await markMessageUnsent(channel, event);
     return;
   }
 
