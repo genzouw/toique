@@ -10,7 +10,11 @@ import {
 } from '../../schema.js';
 import { replyMessage } from './client.js';
 import { logger } from '../logger.js';
-import type { LineUnsendEvent, LineWebhookEvent } from './types.js';
+import type {
+  LinePostbackEvent,
+  LineUnsendEvent,
+  LineWebhookEvent,
+} from './types.js';
 import {
   startSession,
   advanceSession,
@@ -108,6 +112,35 @@ async function handleUnsendEvent(
     logger.info('[line-webhook] unsend recorded before the target message', {
       lineChannelId: channel.id,
       messageId,
+    });
+  }
+}
+
+async function handlePostbackEvent(
+  channel: Channel,
+  event: LinePostbackEvent,
+  lineUser: LineUser | null,
+): Promise<void> {
+  await db.insert(inboundMessages).values({
+    lineChannelId: channel.id,
+    lineUserId: lineUser?.id ?? null,
+    eventType: 'postback',
+    rawEvent: event as unknown as Record<string, unknown>,
+  });
+
+  if (!lineUser) return;
+  const active = await findActiveSession(lineUser.id);
+  if (!active) return;
+
+  const outcome = await advanceSession(lineUser, active.form, active.session, {
+    kind: 'postback',
+    postbackData: event.postback.data,
+  });
+  if (outcome.replyMessages.length > 0) {
+    await replyMessage({
+      accessToken: channel.channelAccessToken,
+      replyToken: event.replyToken,
+      messages: outcome.replyMessages,
     });
   }
 }
@@ -224,30 +257,7 @@ export async function handleLineEvent(
   }
 
   if (event.type === 'postback') {
-    await db.insert(inboundMessages).values({
-      lineChannelId: channel.id,
-      lineUserId: lineUserRowId,
-      eventType: 'postback',
-      rawEvent: event as unknown as Record<string, unknown>,
-    });
-
-    if (!lineUser) return;
-    const active = await findActiveSession(lineUser.id);
-    if (!active) return;
-
-    const outcome = await advanceSession(
-      lineUser,
-      active.form,
-      active.session,
-      { kind: 'postback', postbackData: event.postback.data },
-    );
-    if (outcome.replyMessages.length > 0) {
-      await replyMessage({
-        accessToken: channel.channelAccessToken,
-        replyToken: event.replyToken,
-        messages: outcome.replyMessages,
-      });
-    }
+    await handlePostbackEvent(channel, event, lineUser);
     return;
   }
 
