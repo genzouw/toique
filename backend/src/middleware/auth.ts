@@ -5,7 +5,6 @@ import db from '../db.js';
 import { tenantMembers, tenants } from '../schema.js';
 import { auth } from '../auth/better-auth.js';
 import { isDogfoodingEmail } from '../lib/dogfooding.js';
-import { createEnvSetReader } from '../lib/env-set.js';
 import { clientIp } from '../lib/client-ip.js';
 import { createRateLimiter } from '../lib/rate-limiter.js';
 
@@ -49,13 +48,6 @@ const getExpectedHash = (val: string | undefined) =>
 const expectedUsernameHash = getExpectedHash(process.env.ADMIN_USERNAME);
 const expectedPasswordHash = getExpectedHash(process.env.ADMIN_PASSWORD);
 
-const getOperatorEmailSet = createEnvSetReader('OPERATOR_EMAILS');
-
-export function isOperatorEmail(email: string | null | undefined): boolean {
-  if (!email) return false;
-  return getOperatorEmailSet().has(email.trim().toLowerCase());
-}
-
 export const requireAuth: MiddlewareHandler = async (c, next) => {
   const session = await auth.api.getSession({ headers: c.req.raw.headers });
   if (!session?.user) return c.text('Unauthorized', 401);
@@ -69,7 +61,7 @@ export const requireAuth: MiddlewareHandler = async (c, next) => {
 };
 
 // 運営者向け Basic 認証の総当たり防止レート制限。
-// 同一IPからの認証失敗を 15 分に 5 回までに制限する。
+// 同一IPからの認証失敗を、インスタンスごとに 15 分に 5 回までに制限する。
 // 実装とその不変条件（および「制限中の拒否リクエストでは挿入順を更新しない」
 // 理由）は lib/rate-limiter.ts を参照。
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15分

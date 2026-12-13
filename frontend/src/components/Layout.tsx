@@ -16,6 +16,7 @@ import { cn } from '../lib/utils';
 import { ICON_SIZE } from '../lib/icon-size';
 import { signOut, useSession } from '../lib/auth-client';
 import { api, type UsageResponse } from '../lib/api';
+import { getAdminAuth } from '../lib/admin-auth';
 import { useMobileSidebar } from '../hooks/useMobileSidebar';
 import { MobileHeader, SidebarOverlay, SidebarPanel } from './MobileSidebar';
 
@@ -55,11 +56,16 @@ export default function Layout() {
       .getUsage()
       .then((u) => setBannerLevel(evaluateBanner(u)))
       .catch(() => {});
-    // 運営者判定: 404 (非運営者) は握りつぶす
-    api
-      .getAdminMe()
-      .then(() => setIsOperator(true))
-      .catch(() => setIsOperator(false));
+    // 運営者判定: 資格情報を持たないときは API を呼ばない。
+    // requireOperator は資格情報の無いリクエストも認証失敗として数えるため、
+    // 呼ぶと同じ IP の運営者ログインがレート制限で止まる。
+    // 資格情報が誤っているときの 401 は握りつぶす
+    if (getAdminAuth()) {
+      api
+        .getAdminMe()
+        .then(() => setIsOperator(true))
+        .catch(() => setIsOperator(false));
+    }
   }, []);
 
   async function handleSignOut() {
