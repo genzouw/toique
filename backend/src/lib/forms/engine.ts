@@ -40,7 +40,8 @@ export type EngineOutcome = {
 };
 
 /**
- * 指定したフォームで新規セッションを作成し、最初の step のメッセージを返す。
+ * 指定したフォームのセッションを始め、最初の step のメッセージを返す。
+ * 同じフォームの有効な入力中のセッションがあれば始め直さず、現在の step のメッセージを返す。
  */
 export async function startSession(
   lineUser: LineUser,
@@ -55,8 +56,15 @@ export async function startSession(
 
   const expiresAt = sessionExpiresAt(now);
 
-  // 既存セッション (abandoned/completed) があれば上書きするため onConflict で DO UPDATE
-  await db
+  // 有効な入力中のセッションは、ステップと回答を残す。遅れて処理されたトリガーや、入力中の行が残るフォームへの
+  // 切り替えで回答を消さないため。期限切れの行は findActiveSession が返さないので、始め直さないと再開できない
+  const resumable = and(
+    eq(lineSessions.status, 'in_progress'),
+    gt(lineSessions.expiresAt, now),
+  );
+
+  // 判定と書き込みを 1 文にまとめ、間に別の入力が割り込めないようにする
+  const [session] = await db
     .insert(lineSessions)
     .values({
       lineUserId: lineUser.id,
@@ -69,22 +77,29 @@ export async function startSession(
     .onConflictDoUpdate({
       target: [lineSessions.lineUserId, lineSessions.formId],
       set: {
-        currentStep: schema.startStep,
-        answers: {},
+        currentStep: sql`case when ${resumable} then ${lineSessions.currentStep} else ${schema.startStep} end`,
+        answers: sql`case when ${resumable} then ${lineSessions.answers} else '{}'::jsonb end`,
+        startedAt: sql`case when ${resumable} then ${lineSessions.startedAt} else now() end`,
         status: 'in_progress',
-        startedAt: sql`now()`,
         updatedAt: sql`now()`,
         expiresAt,
       },
-    });
+    })
+    .returning();
+  if (!session) throw new Error('line session upsert returned no row');
 
-  if (firstStep.type === 'end') {
+  const step = getStep(schema, session.currentStep);
+  if (step?.type === 'end' && session.currentStep === schema.startStep) {
     // startStep が end のケースは異例だが、完了として扱う
-    return finalize(lineUser, form, {}, firstStep);
+    return finalize(lineUser, form, {}, step);
+  }
+  // 残したステップが、スキーマの差し替えで消えた・end になった
+  if (!step || step.type === 'end') {
+    return abandonForChangedForm(session);
   }
 
   return {
-    replyMessages: buildStepMessages(schema.startStep, firstStep),
+    replyMessages: buildStepMessages(session.currentStep, step),
     completed: false,
   };
 }
