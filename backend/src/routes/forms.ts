@@ -5,7 +5,7 @@ import db from '../db.js';
 import { forms, lineChannels } from '../schema.js';
 import { checkQuota } from '../lib/quota.js';
 import { FormSchemaDef } from '../lib/forms/types.js';
-import { idParam, jsonBody } from '../lib/validation.js';
+import { idParam, jsonBody, uuidSchema } from '../lib/validation.js';
 
 // 名前・キーワードの長さの上限は、本番の既存データの最大長を確かめてから別途決める（Issue #1124）
 // name は検証だけにして、保存値は変換しない（従来どおり前後の空白を保つ）
@@ -13,7 +13,7 @@ const FORM_STATUSES = ['draft', 'published', 'archived'] as const;
 
 const formCreateBody = z.object({
   name: z.string().refine((s) => s.trim().length > 0),
-  lineChannelId: z.uuid(),
+  lineChannelId: uuidSchema,
   status: z.enum(FORM_STATUSES).optional(),
   triggerKeyword: z.string().nullable().optional(),
   // 中身は従来どおり validateSchema で検証する

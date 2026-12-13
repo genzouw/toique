@@ -13,9 +13,10 @@ export const jsonBody = <T extends z.ZodType>(schema: T) =>
     }
   });
 
-// uuid 型の列と比べる前に、ID が UUID の形かを確かめる。形でない値を渡すと PostgreSQL が 22P02 を返し、500 になる。
+// uuid 型の列に渡す ID が UUID の形かを確かめる。形でない値を渡すと PostgreSQL が 22P02 を返し、500 になる。
 // z.uuid() はバージョン桁まで検査するが、PostgreSQL の uuid 型はバージョンを問わず受け付けるため、形だけを見る z.guid() を使う。
-const uuidSchema = z.guid();
+// uuid 列に渡す ID の検証は、パス・クエリ・ボディのどれでもこのスキーマを使う。
+export const uuidSchema = z.guid();
 
 export const isUuid = (value: string | undefined): value is string =>
   uuidSchema.safeParse(value).success;
