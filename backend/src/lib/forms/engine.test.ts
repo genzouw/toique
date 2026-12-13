@@ -247,6 +247,26 @@ describe('forms engine', () => {
     expect(updated?.session.answers).toEqual({ category: 'watch' });
   });
 
+  it('advanceSession accepts a sentence that contains a choice label', async () => {
+    const [lineUser] = await db
+      .select()
+      .from(lineUsers)
+      .where(eq(lineUsers.id, lineUserRowId));
+    const [form] = await db.select().from(forms).where(eq(forms.id, formId));
+    await startSession(lineUser!, form!);
+    const active = await findActiveSession(lineUserRowId);
+
+    const r = await advanceSession(lineUser!, form!, active!.session, {
+      kind: 'text',
+      text: '時計をお願いします',
+    });
+    expect(r.completed).toBe(false);
+    expect(r.replyMessages[0]!.text).toBe('ブランド名を教えてください');
+
+    const updated = await findActiveSession(lineUserRowId);
+    expect(updated?.session.answers).toEqual({ category: 'watch' });
+  });
+
   it('advanceSession re-sends the same choice prompt if user typed unmatched text', async () => {
     const [lineUser] = await db
       .select()
