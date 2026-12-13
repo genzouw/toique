@@ -10,7 +10,7 @@ import {
   lineSessions,
 } from '../../schema.js';
 import { handleLineEvent } from './event-handler.js';
-import type { LineMessageEvent } from './types.js';
+import type { LineMessageEvent, LineUnsendEvent } from './types.js';
 
 import { randomUUID } from 'node:crypto';
 
@@ -269,5 +269,207 @@ describe('handleLineEvent', () => {
     const reqBody = JSON.parse(callArgs![1].body);
     expect(reqBody.replyToken).toBe('rt-switch');
     expect(reqBody.messages[0].text).toBe('Prompt B');
+  });
+});
+
+describe('handleLineEvent (unsend)', () => {
+  let unsendTenantId: string;
+  let channelA: typeof lineChannels.$inferSelect;
+  let channelB: typeof lineChannels.$inferSelect;
+
+  async function insertChannel(label: string) {
+    const [c] = await db
+      .insert(lineChannels)
+      .values({
+        tenantId: unsendTenantId,
+        channelId: `test-unsend-${label}-${randomUUID()}`,
+        channelSecret: TEST_SECRET,
+        channelAccessToken: TEST_TOKEN,
+        displayName: `Unsend ${label}`,
+        isActive: true,
+      })
+      .returning();
+    return c!;
+  }
+
+  function messageEvent(
+    message: LineMessageEvent['message'],
+  ): LineMessageEvent {
+    return {
+      type: 'message',
+      replyToken: `rt-${message.id}`,
+      source: { type: 'user', userId: TEST_USER_ID },
+      timestamp: Date.now(),
+      message,
+    };
+  }
+
+  function unsendEvent(messageId: string): LineUnsendEvent {
+    return {
+      type: 'unsend',
+      source: { type: 'user', userId: TEST_USER_ID },
+      timestamp: Date.now(),
+      unsend: { messageId },
+    };
+  }
+
+  async function findMessage(
+    channelRowId: string,
+    messageId: string,
+  ): Promise<typeof inboundMessages.$inferSelect> {
+    const rows = await db
+      .select()
+      .from(inboundMessages)
+      .where(eq(inboundMessages.lineChannelId, channelRowId));
+    const row = rows.find(
+      (r) =>
+        (r.rawEvent as { message?: { id?: string } }).message?.id === messageId,
+    );
+    if (!row) throw new Error(`message ${messageId} not found`);
+    return row;
+  }
+
+  beforeEach(async () => {
+    const [t] = await db
+      .insert(tenants)
+      .values({ name: 'Unsend Test' })
+      .returning({ id: tenants.id });
+    unsendTenantId = t!.id;
+    channelA = await insertChannel('a');
+    channelB = await insertChannel('b');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 200 })),
+    );
+  });
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    await db.delete(tenants).where(eq(tenants.id, unsendTenantId));
+  });
+
+  it('removes the text from text and raw_event and records unsent_at', async () => {
+    const messageId = `m-${randomUUID()}`;
+    const keptId = `m-${randomUUID()}`;
+    await handleLineEvent(
+      channelA,
+      messageEvent({ type: 'text', id: messageId, text: '090-1234-5678' }),
+    );
+    await handleLineEvent(
+      channelA,
+      messageEvent({ type: 'text', id: keptId, text: 'keep me' }),
+    );
+
+    await handleLineEvent(channelA, unsendEvent(messageId));
+
+    const unsent = await findMessage(channelA.id, messageId);
+    expect(unsent.text).toBeNull();
+    expect(unsent.unsentAt).toBeInstanceOf(Date);
+    expect(JSON.stringify(unsent.rawEvent)).not.toContain('090-1234-5678');
+    expect((unsent.rawEvent as { message: unknown }).message).toEqual({
+      id: messageId,
+      type: 'text',
+    });
+    // イベントの外枠は残る
+    expect((unsent.rawEvent as { type: string }).type).toBe('message');
+
+    // 同じチャネルの別のメッセージは変わらない
+    const kept = await findMessage(channelA.id, keptId);
+    expect(kept.text).toBe('keep me');
+    expect(kept.unsentAt).toBeNull();
+    expect((kept.rawEvent as { message: { text: string } }).message.text).toBe(
+      'keep me',
+    );
+  });
+
+  it('does not touch a row with the same messageId in another channel', async () => {
+    const messageId = `m-${randomUUID()}`;
+    await handleLineEvent(
+      channelA,
+      messageEvent({ type: 'text', id: messageId, text: 'in channel A' }),
+    );
+    await handleLineEvent(
+      channelB,
+      messageEvent({ type: 'text', id: messageId, text: 'in channel B' }),
+    );
+
+    await handleLineEvent(channelA, unsendEvent(messageId));
+
+    const other = await findMessage(channelB.id, messageId);
+    expect(other.text).toBe('in channel B');
+    expect(other.unsentAt).toBeNull();
+    expect((other.rawEvent as { message: { text: string } }).message.text).toBe(
+      'in channel B',
+    );
+    expect((await findMessage(channelA.id, messageId)).text).toBeNull();
+  });
+
+  it('removes non-text message details such as address and coordinates', async () => {
+    const messageId = `m-${randomUUID()}`;
+    await handleLineEvent(
+      channelA,
+      messageEvent({
+        type: 'location',
+        id: messageId,
+        address: '東京都千代田区千代田1-1',
+        latitude: 35.685,
+        longitude: 139.7528,
+      }),
+    );
+
+    await handleLineEvent(channelA, unsendEvent(messageId));
+
+    const unsent = await findMessage(channelA.id, messageId);
+    expect((unsent.rawEvent as { message: unknown }).message).toEqual({
+      id: messageId,
+      type: 'location',
+    });
+    expect(unsent.messageType).toBe('location');
+    expect(unsent.unsentAt).toBeInstanceOf(Date);
+  });
+
+  it('keeps the first unsent_at when the same unsend is delivered twice', async () => {
+    const messageId = `m-${randomUUID()}`;
+    await handleLineEvent(
+      channelA,
+      messageEvent({ type: 'text', id: messageId, text: 'twice' }),
+    );
+    await handleLineEvent(channelA, unsendEvent(messageId));
+    const first = (await findMessage(channelA.id, messageId)).unsentAt;
+    expect(first).toBeInstanceOf(Date);
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await handleLineEvent(channelA, unsendEvent(messageId));
+
+    const second = (await findMessage(channelA.id, messageId)).unsentAt;
+    expect(second).toEqual(first);
+  });
+
+  it('logs a warning when no message matches and leaves other rows unchanged', async () => {
+    const keptId = `m-${randomUUID()}`;
+    await handleLineEvent(
+      channelA,
+      messageEvent({ type: 'text', id: keptId, text: 'unrelated' }),
+    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await handleLineEvent(channelA, unsendEvent(`m-${randomUUID()}`));
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect((await findMessage(channelA.id, keptId)).text).toBe('unrelated');
+  });
+
+  it('throws when the unsend event has no messageId', async () => {
+    const event = {
+      type: 'unsend',
+      source: { type: 'user', userId: TEST_USER_ID },
+      timestamp: Date.now(),
+      unsend: {},
+    } as unknown as LineUnsendEvent;
+
+    await expect(handleLineEvent(channelA, event)).rejects.toThrow(
+      'LINE unsend event has no messageId',
+    );
   });
 });

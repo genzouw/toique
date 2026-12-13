@@ -139,4 +139,38 @@ describe('messages route', () => {
     expect(body[0]!.text).toBe('second'); // desc: 新しい順
     expect(body[1]!.text).toBe('first');
   });
+
+  it('GET /api/v1/messages returns unsentAt for unsent messages', async () => {
+    const unsentAt = new Date('2026-04-15T10:05:00Z');
+    await db.insert(inboundMessages).values([
+      {
+        lineChannelId: channelRowId,
+        eventType: 'message',
+        messageType: 'text',
+        text: null,
+        rawEvent: { type: 'message' } as Record<string, unknown>,
+        receivedAt: new Date('2026-04-15T10:00:00Z'),
+        unsentAt,
+      },
+      {
+        lineChannelId: channelRowId,
+        eventType: 'message',
+        messageType: 'text',
+        text: 'not unsent',
+        rawEvent: { type: 'message' } as Record<string, unknown>,
+        receivedAt: new Date('2026-04-16T10:00:00Z'),
+      },
+    ]);
+
+    const app = buildApp();
+    const res = await app.request('/api/v1/messages');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Array<{
+      text: string | null;
+      unsentAt: string | null;
+    }>;
+    expect(body).toHaveLength(2);
+    expect(body[0]!.unsentAt).toBeNull();
+    expect(body[1]!.unsentAt).toBe(unsentAt.toISOString());
+  });
 });

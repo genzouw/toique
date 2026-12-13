@@ -9,6 +9,7 @@ import {
   unique,
   index,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 
 // -----------------------------
 // Better Auth core tables
@@ -182,12 +183,19 @@ export const inboundMessages = pgTable(
     receivedAt: timestamp('received_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // LINE の unsend イベントで送信が取り消された時刻。取り消し時に text と raw_event の本文を消す
+    unsentAt: timestamp('unsent_at', { withTimezone: true }),
   },
   (t) => [
     // Added composite index on lineChannelId and receivedAt to prevent sequential scans when fetching recent messages per channel.
     index('inbound_messages_line_channel_id_received_at_idx').on(
       t.lineChannelId,
       t.receivedAt,
+    ),
+    // unsend の messageId から取り消された行を引く。式は event-handler.ts の検索条件と同じにする
+    index('inbound_messages_line_channel_id_message_id_idx').on(
+      t.lineChannelId,
+      sql`(${t.rawEvent} -> 'message' ->> 'id')`,
     ),
   ],
 );

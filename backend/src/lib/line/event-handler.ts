@@ -7,6 +7,7 @@ import {
   lineSessions,
 } from '../../schema.js';
 import { replyMessage } from './client.js';
+import { logger } from '../logger.js';
 import type { LineWebhookEvent } from './types.js';
 import {
   startSession,
@@ -37,6 +38,46 @@ async function upsertLineUser(
     .returning();
   if (!user) throw new Error('LINE user upsert returned no row');
   return user;
+}
+
+/**
+ * 送信を取り消されたメッセージを、以後は管理画面で見られない状態にする。
+ * 行は残して取り消された時刻を記録し、text を消して raw_event.message を id と type だけにする。
+ * message の下には本文のほか、位置情報・ファイル名・メンション・引用の情報も入るため、キーを選んで消さない。
+ * 検索の式は schema.ts の inbound_messages_line_channel_id_message_id_idx と同じにする。
+ */
+async function markMessageUnsent(
+  channel: Channel,
+  messageId: string | undefined,
+): Promise<void> {
+  if (typeof messageId !== 'string' || messageId === '') {
+    throw new Error('LINE unsend event has no messageId');
+  }
+
+  const message = sql`${inboundMessages.rawEvent} -> 'message'`;
+  const updated = await db
+    .update(inboundMessages)
+    .set({
+      text: null,
+      rawEvent: sql`jsonb_set(${inboundMessages.rawEvent}, '{message}', jsonb_build_object('id', ${message} -> 'id', 'type', ${message} -> 'type'))`,
+      // 同じ unsend が再送されても、最初に取り消した時刻を残す
+      unsentAt: sql`coalesce(${inboundMessages.unsentAt}, now())`,
+    })
+    .where(
+      and(
+        eq(inboundMessages.lineChannelId, channel.id),
+        eq(inboundMessages.eventType, 'message'),
+        sql`(${inboundMessages.rawEvent} -> 'message' ->> 'id') = ${messageId}`,
+      ),
+    )
+    .returning({ id: inboundMessages.id });
+
+  if (updated.length === 0) {
+    logger.warn('[line-webhook] unsend target message not found', {
+      lineChannelId: channel.id,
+      messageId,
+    });
+  }
 }
 
 export async function handleLineEvent(
@@ -194,6 +235,11 @@ export async function handleLineEvent(
       eventType: 'follow',
       rawEvent: event as unknown as Record<string, unknown>,
     });
+    return;
+  }
+
+  if (event.type === 'unsend') {
+    await markMessageUnsent(channel, event.unsend?.messageId);
     return;
   }
 

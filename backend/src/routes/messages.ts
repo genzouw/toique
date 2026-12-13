@@ -28,6 +28,7 @@ app.get('/', async (c) => {
       messageType: inboundMessages.messageType,
       text: inboundMessages.text,
       receivedAt: inboundMessages.receivedAt,
+      unsentAt: inboundMessages.unsentAt,
     })
     .from(inboundMessages)
     .innerJoin(lineChannels, eq(lineChannels.id, inboundMessages.lineChannelId))
