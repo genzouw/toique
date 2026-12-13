@@ -179,6 +179,31 @@ describe('forms engine', () => {
     expect(active?.session.status).toBe('in_progress');
   });
 
+  it('startSession は継承したプロパティ名の startStep をステップとみなさず、セッションを作らない', async () => {
+    const [lineUser] = await db
+      .select()
+      .from(lineUsers)
+      .where(eq(lineUsers.id, lineUserRowId));
+    const [form] = await db.select().from(forms).where(eq(forms.id, formId));
+    // FormSchemaDef の refine は in で判定するため、parseFormSchema はこのスキーマを通す
+    const broken = {
+      ...form!,
+      schema: {
+        startStep: 'constructor',
+        steps: { complete: sampleSchema.steps.complete },
+      },
+    };
+
+    await expect(startSession(lineUser!, broken)).rejects.toThrow(
+      'has no startStep "constructor"',
+    );
+    const sessions = await db
+      .select()
+      .from(lineSessions)
+      .where(eq(lineSessions.lineUserId, lineUserRowId));
+    expect(sessions).toHaveLength(0);
+  });
+
   it('advanceSession moves from choice -> text -> end and writes submission', async () => {
     const [lineUser] = await db
       .select()

@@ -48,7 +48,7 @@ export async function startSession(
   now: Date = new Date(),
 ): Promise<EngineOutcome> {
   const schema = parseFormSchema(form.schema);
-  const firstStep = schema.steps[schema.startStep];
+  const firstStep = getStep(schema, schema.startStep);
   if (!firstStep) {
     throw new Error(`Form ${form.id} has no startStep "${schema.startStep}"`);
   }

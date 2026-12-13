@@ -132,6 +132,17 @@ describe('FormSchemaInput', () => {
     expect(result.success).toBe(false);
   });
 
+  it('rejects a startStep that names an inherited property', () => {
+    const result = FormSchemaInput.safeParse({
+      startStep: 'constructor',
+      steps: { done: { type: 'end', thanks: 't' } },
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((i) => i.path.join('.'))).toEqual([
+      'startStep',
+    ]);
+  });
+
   it('leaves parseFormSchema lenient so stored forms stay readable', () => {
     // 検証を足す前に保存されたフォームを CSV エクスポートやエンジンが読めるようにする
     const parsed = parseFormSchema(

@@ -55,10 +55,18 @@ export const FormSchemaDef = z
 
 export type FormSchema = z.infer<typeof FormSchemaDef>;
 
-// API から保存するスキーマの検証。すべての next の行き先が steps にあることも確かめる。
+// API から保存するスキーマの検証。startStep とすべての next の行き先が、steps 自身のキーにあることを確かめる。
 // 保存済みのスキーマを読む parseFormSchema には掛けない。行き先の欠けたフォームが既に保存されていても、
 // CSV エクスポートは読めるままにし、エンジンはそのステップに来たセッションを中断して扱う。
 export const FormSchemaInput = FormSchemaDef.superRefine((data, ctx) => {
+  // FormSchemaDef の refine は in で判定するため、'constructor' などの継承したプロパティ名を通してしまう
+  if (!Object.hasOwn(data.steps, data.startStep)) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'startStep must exist in steps',
+      path: ['startStep'],
+    });
+  }
   for (const [stepId, step] of Object.entries(data.steps)) {
     if (step.type === 'text' && !Object.hasOwn(data.steps, step.next)) {
       ctx.addIssue({
