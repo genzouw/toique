@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { BrowserRouter } from 'react-router';
 import AdminLogin from './AdminLogin';
 import { api } from '../../lib/api';
+import { clearAdminAuth, getAdminAuth } from '../../lib/admin-auth';
 
 vi.mock('../../lib/api', () => ({
   api: {
@@ -23,7 +24,9 @@ vi.mock('react-router', async (importOriginal) => {
 describe('AdminLogin', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearAdminAuth();
     window.localStorage.clear();
+    window.sessionStorage.clear();
   });
 
   it('renders correctly', () => {
@@ -63,7 +66,7 @@ describe('AdminLogin', () => {
     expect(
       screen.queryByText('IDまたはパスワードが正しくありません。'),
     ).not.toBeInTheDocument();
-    expect(window.localStorage.getItem('adminAuth')).toBeNull();
+    expect(getAdminAuth()).toBeNull();
 
     // Fill in credentials
     const usernameInput = screen.getByLabelText(/ユーザーID/, {
@@ -92,8 +95,10 @@ describe('AdminLogin', () => {
       ).toBeInTheDocument();
     });
 
-    // Check localStorage was cleared
-    expect(window.localStorage.getItem('adminAuth')).toBeNull();
+    // 認証に失敗した資格情報は保持しない
+    expect(getAdminAuth()).toBeNull();
+    expect(window.localStorage).toHaveLength(0);
+    expect(window.sessionStorage).toHaveLength(0);
 
     // Check navigation didn't happen
     expect(mockNavigate).not.toHaveBeenCalled();
@@ -131,14 +136,14 @@ describe('AdminLogin', () => {
     await user.click(screen.getByRole('button', { name: 'ログイン' }));
 
     await waitFor(() => {
-      // Check localStorage was set
-      expect(window.localStorage.getItem('adminAuth')).toBe(
-        'YWRtaW46Y29ycmVjdHBhc3N3b3Jk',
-      );
-
       // Check navigation happened
       expect(mockNavigate).toHaveBeenCalledWith('/admin', { replace: true });
     });
+
+    // 資格情報はメモリにだけ持ち、ブラウザのストレージには書かない
+    expect(getAdminAuth()).toBe('YWRtaW46Y29ycmVjdHBhc3N3b3Jk');
+    expect(window.localStorage).toHaveLength(0);
+    expect(window.sessionStorage).toHaveLength(0);
 
     // No error should be shown
     expect(

@@ -84,7 +84,8 @@ jobs:
           missing=0
           # GCP インフラ系 + Cloud Run に渡すアプリケーション値の両方を validate する。
           # 後者が空文字でデプロイされると、本番でランタイム挙動が壊れる (CORS 開放、
-          # Stripe 404、admin 永久 403 等) ため、デプロイ前に fail fast する。
+          # Stripe 404、問い合わせの通知メールが届かない、ADMIN_USERNAME 未設定で
+          # バックエンドが起動しない 等) ため、デプロイ前に fail fast する。
           for v in GCP_PROJECT_ID GCP_PROJECT_NUMBER GCP_SERVICE_ACCOUNT \
                    CORS_ORIGIN STRIPE_PRO_PRICE_ID MAIL_FROM CONTACT_FROM \
                    OPERATOR_EMAILS ADMIN_USERNAME; do

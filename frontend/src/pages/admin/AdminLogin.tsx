@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Shield } from 'lucide-react';
 import { api } from '../../lib/api';
+import { clearAdminAuth, setAdminAuth } from '../../lib/admin-auth';
 import { ICON_SIZE } from '../../lib/icon-size';
 import LoadingButton from '../../components/LoadingButton';
 import { AuthField } from '../../components/AuthField';
@@ -25,13 +26,13 @@ export default function AdminLogin() {
           ...new TextEncoder().encode(`${username}:${password}`),
         ),
       );
-      localStorage.setItem('adminAuth', token);
+      setAdminAuth(token);
 
       // Verify credentials
       await api.getAdminMe();
       void navigate('/admin', { replace: true });
     } catch {
-      localStorage.removeItem('adminAuth');
+      clearAdminAuth();
       setError('IDまたはパスワードが正しくありません。');
     } finally {
       setIsLoading(false);
