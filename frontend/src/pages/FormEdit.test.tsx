@@ -2,6 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, it, expect, vi } from 'vitest';
 import FormEdit from './FormEdit';
+import { api } from '../lib/api';
 
 vi.mock('../lib/api', () => ({
   api: {
@@ -66,4 +67,72 @@ describe('FormEdit', () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it.each([
+    {
+      where: 'startStep',
+      schema: {
+        startStep: 'constructor',
+        steps: { done: { type: 'end', thanks: 't' } },
+      },
+      message: 'startStep "constructor" が steps に存在しません',
+    },
+    {
+      where: 'text の next',
+      schema: {
+        startStep: 'q1',
+        steps: {
+          q1: { type: 'text', prompt: 'p', field: 'f', next: 'constructor' },
+          done: { type: 'end', thanks: 't' },
+        },
+      },
+      message: 'ステップ "q1" の next "constructor" が steps に存在しません',
+    },
+    {
+      where: 'choice の next',
+      schema: {
+        startStep: 'q1',
+        steps: {
+          q1: {
+            type: 'choice',
+            prompt: 'p',
+            field: 'f',
+            choices: [{ label: 'A', value: 'a', next: 'constructor' }],
+          },
+          done: { type: 'end', thanks: 't' },
+        },
+      },
+      message:
+        'ステップ "q1" の選択肢 "A" の next "constructor" が steps に存在しません',
+    },
+  ])(
+    '$where に継承したプロパティ名を書いたスキーマは保存前に弾く',
+    async ({ schema, message }) => {
+      vi.mocked(api.listChannels).mockResolvedValueOnce([
+        { id: 'ch-1', displayName: 'チャネル' } as Awaited<
+          ReturnType<typeof api.listChannels>
+        >[number],
+      ]);
+      render(
+        <MemoryRouter>
+          <FormEdit />
+        </MemoryRouter>,
+      );
+      await screen.findByText('新規フォーム');
+
+      fireEvent.change(screen.getByLabelText('表示名'), {
+        target: { value: 'テスト' },
+      });
+      fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+      fireEvent.change(
+        screen.getByRole('textbox', { name: 'JSON schema editor' }),
+        { target: { value: JSON.stringify(schema) } },
+      );
+      fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+      expect(
+        await screen.findByText(`スキーマ検証エラー: ${message}`),
+      ).toBeInTheDocument();
+    },
+  );
 });
