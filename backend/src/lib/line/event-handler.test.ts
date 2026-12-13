@@ -453,6 +453,39 @@ describe('handleLineEvent', () => {
     expect(saved).toHaveLength(1);
   });
 
+  it('records followedAt on follow and unfollowedAt on unfollow', async () => {
+    const channel = await getTestChannel();
+    const source = { type: 'user' as const, userId: TEST_USER_ID };
+    const findUser = async () => {
+      const [user] = await db
+        .select()
+        .from(lineUsers)
+        .where(eq(lineUsers.lineChannelId, channel.id));
+      return user!;
+    };
+
+    await handleLineEvent(channel, {
+      type: 'follow',
+      webhookEventId: 'wh-follow-state-1',
+      replyToken: 'rt-follow',
+      source,
+      timestamp: Date.now(),
+    });
+    const followed = await findUser();
+    expect(followed.followedAt).toBeInstanceOf(Date);
+    expect(followed.unfollowedAt).toBeNull();
+
+    await handleLineEvent(channel, {
+      type: 'unfollow',
+      webhookEventId: 'wh-follow-state-2',
+      source,
+      timestamp: Date.now(),
+    });
+    const unfollowed = await findUser();
+    expect(unfollowed.unfollowedAt).toBeInstanceOf(Date);
+    expect(unfollowed.followedAt).toEqual(followed.followedAt);
+  });
+
   it('rejects an event without webhookEventId and saves nothing', async () => {
     const channel = await getTestChannel();
     const event = {
