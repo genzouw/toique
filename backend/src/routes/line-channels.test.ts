@@ -8,11 +8,11 @@ import lineChannelsRoute from './line-channels.js';
 const TEST_CHANNEL_ID = 'crud-test-channel';
 let tenantId: string;
 
-function buildApp() {
+function buildApp(currentTenantId = tenantId) {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('tenant', {
-      id: tenantId,
+      id: currentTenantId,
       name: 'Test Tenant',
       plan: 'free',
       role: 'admin',
@@ -83,6 +83,46 @@ describe('line-channels routes', () => {
     expect(body[0]!.tenantId).toBe(tenantId);
     expect(body[0]).not.toHaveProperty('channelSecret');
     expect(body[0]).not.toHaveProperty('channelAccessToken');
+  });
+
+  it('POST は他のテナントで登録済みの channelId を 409 で返し、2 件目を作らない', async () => {
+    // channel_id はテナントをまたいで UNIQUE。同じ公式アカウントを別の組織が先に登録している場面
+    const [other] = await db
+      .insert(tenants)
+      .values({ name: 'Other Tenant' })
+      .returning({ id: tenants.id });
+    const otherTenantId = other!.id;
+    const init = {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        channelId: TEST_CHANNEL_ID,
+        channelSecret: 's',
+        channelAccessToken: 't',
+        displayName: 'Test Brand',
+      }),
+    };
+    try {
+      const first = await buildApp(otherTenantId).request(
+        '/api/v1/line-channels',
+        init,
+      );
+      expect(first.status).toBe(201);
+
+      const res = await buildApp().request('/api/v1/line-channels', init);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        error: 'この LINE チャネルはすでに登録されています',
+      });
+
+      const rows = await db
+        .select({ tenantId: lineChannels.tenantId })
+        .from(lineChannels)
+        .where(eq(lineChannels.channelId, TEST_CHANNEL_ID));
+      expect(rows).toEqual([{ tenantId: otherTenantId }]);
+    } finally {
+      await db.delete(tenants).where(eq(tenants.id, otherTenantId));
+    }
   });
 
   it('DELETE removes a channel by id', async () => {

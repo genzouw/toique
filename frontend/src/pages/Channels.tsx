@@ -1,6 +1,6 @@
 import { useEffect, useState, useId, useCallback, memo, useMemo } from 'react';
 import { Trash2, Copy, Check, MessageCircle } from 'lucide-react';
-import { api, type LineChannel } from '../lib/api';
+import { api, ApiError, type LineChannel } from '../lib/api';
 import { ICON_SIZE } from '../lib/icon-size';
 import EmptyState from '../components/EmptyState';
 import LoadingButton from '../components/LoadingButton';
@@ -147,7 +147,12 @@ function ChannelForm({
       });
       await onCreated();
     } catch (err) {
-      onError((err as Error).message);
+      // 409 は channelId の重複。利用者が直せる失敗なので、API の文言をそのまま見せる
+      if (err instanceof ApiError && err.status === 409 && err.serverError) {
+        onError(err.serverError);
+      } else {
+        onError((err as Error).message);
+      }
     } finally {
       setSubmitting(false);
     }

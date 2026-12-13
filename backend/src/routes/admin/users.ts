@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { desc, eq } from 'drizzle-orm';
 import db from '../../db.js';
 import { users, tenantMembers, tenants } from '../../schema.js';
+import { idParam } from '../../lib/validation.js';
 
 const app = new Hono();
 
@@ -37,7 +38,7 @@ app.get('/', async (c) => {
  * GET /api/v1/admin/users/:id
  * ユーザー詳細
  */
-app.get('/:id', async (c) => {
+app.get('/:id', idParam, async (c) => {
   const id = c.req.param('id');
   const [row] = await db
     .select({
