@@ -107,7 +107,8 @@ const FAQS: { question: string; answer: string }[] = [
   },
   {
     question: '複数のLINE公式アカウントを連携できますか？',
-    answer: 'はい、テナント単位で複数のLINEチャネルを登録・管理できます。',
+    answer:
+      'はい、Proプランでは最大5つのLINEチャネルを登録・管理できます。Freeプランは1チャネルまでです。',
   },
   {
     question: '回答データはどのように取り出せますか？',
