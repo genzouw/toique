@@ -10,17 +10,24 @@
 // 終了コード:
 //   0: 接続して `select 1` を実行できた
 //   3: 接続できなかった (DB が起動していない、認証に失敗したなど)。理由を標準エラーへ出す
-//   それ以外: 確認そのものを実行できなかった (引数や DATABASE_URL が無い、モジュールを読めないなど)
+//   4: <dir>/package.json の依存に postgres が無い。接続を確かめる手段が無いため、
+//      DATABASE_URL を見ずに返す (scripts/apply-template.sh の適用先で、backend が
+//      別のドライバを使う、または DB を使わない場合)
+//   それ以外: 確認そのものを実行できなかった (引数や DATABASE_URL・package.json が無い、
+//     モジュールを読めないなど)
 //
-// pre-commit は 3 のときだけテストを飛ばし、それ以外の失敗ではコミットを止める。
-// モジュールの読み込みを try の外に置いているのはこのためで、try の中へ動かすと
-// 読み込みの失敗も 3 になり、テストが黙って飛ばされる。
+// pre-commit は 3 のときだけテストを飛ばし、0 と 4 ではテストを実行し、それ以外の失敗では
+// コミットを止める。モジュールの読み込みを try の外に置いているのはこのためで、try の中へ
+// 動かすと読み込みの失敗も 3 になり、テストが黙って飛ばされる。依存の有無を node_modules
+// ではなく package.json で判定するのも同じ理由で、依存の入れ忘れを 4 に化けさせないため。
 // scripts/lib/check-database-connection.test.mjs がこの区別を固定している。
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const CONNECTION_FAILED = 3;
+const DRIVER_NOT_DECLARED = 4;
 
 const moduleDir = process.argv[2];
 if (!moduleDir) {
@@ -29,9 +36,20 @@ if (!moduleDir) {
   );
   process.exit(2);
 }
+
+const { dependencies = {}, devDependencies = {} } = JSON.parse(
+  readFileSync(resolve(moduleDir, 'package.json'), 'utf8'),
+);
+if (!('postgres' in dependencies) && !('postgres' in devDependencies)) {
+  console.error(`postgres is not a dependency of ${moduleDir}/package.json`);
+  process.exit(DRIVER_NOT_DECLARED);
+}
+
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
-  console.error('DATABASE_URL is not set');
+  console.error(
+    'DATABASE_URL is not set. Export it, or add a DATABASE_URL line to .env.example',
+  );
   process.exit(2);
 }
 
