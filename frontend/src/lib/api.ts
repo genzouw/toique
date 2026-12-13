@@ -1,4 +1,5 @@
 import { API_BASE_URL } from './api-base-url';
+import { getAdminAuth } from './admin-auth';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {
@@ -7,7 +8,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   };
 
   if (path.startsWith('/api/v1/admin/')) {
-    const adminAuth = localStorage.getItem('adminAuth');
+    const adminAuth = getAdminAuth();
     if (adminAuth) {
       headers['Authorization'] = `Basic ${adminAuth}`;
     }

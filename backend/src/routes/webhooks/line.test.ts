@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { inspect } from 'node:util';
+import { DrizzleQueryError } from 'drizzle-orm';
+import postgres from 'postgres';
 import app from './line.js';
 import { handleLineEvent } from '../../lib/line/event-handler.js';
 import { logger } from '../../lib/logger.js';
@@ -158,5 +161,45 @@ describe('Line Webhook Route', () => {
       '[line-webhook] skipped redelivered event',
       '{"channelId":"test-channel","webhookEventId":"event-1","type":"message"}',
     );
+  });
+
+  it('logs a failed query in event handling without its parameter values', async () => {
+    const errorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    // ファイル先頭の import の形に依存せず、モックされたハンドラを取得する
+    const { handleLineEvent } = await import('../../lib/line/event-handler.js');
+    vi.mocked(handleLineEvent).mockRejectedValueOnce(
+      new DrizzleQueryError(
+        'insert into "inbound_messages" ("text") values ($1)',
+        ['SECRET_MARKER_line_webhook'],
+        new postgres.PostgresError({ code: '08006' }),
+      ),
+    );
+    const payload = JSON.stringify({
+      destination: 'Utest',
+      events: [{ replyToken: 'token-1' }],
+    });
+    const testApp = new Hono();
+    testApp.use('*', async (c, next) => {
+      c.set('rawBody' as never, payload);
+      await next();
+    });
+    testApp.route('/webhooks/line', app);
+
+    const res = await testApp.request('/webhooks/line/test-channel', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: payload,
+    });
+
+    expect(res.status).toBe(200);
+    await vi.waitFor(() => expect(errorSpy).toHaveBeenCalledTimes(1));
+    const output = inspect(errorSpy.mock.calls, {
+      depth: null,
+      showHidden: true,
+    });
+    expect(output).not.toContain('SECRET_MARKER_line_webhook');
+    expect(output).toContain('08006');
   });
 });
