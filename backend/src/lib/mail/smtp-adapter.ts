@@ -1,5 +1,9 @@
 import nodemailer, { type Transporter } from 'nodemailer';
-import type { MailAdapter, MailMessage } from './types.js';
+import {
+  MAIL_SEND_TIMEOUT_MS,
+  type MailAdapter,
+  type MailMessage,
+} from './types.js';
 
 export interface SmtpAdapterOptions {
   host: string;
@@ -24,6 +28,11 @@ export class SmtpAdapter implements MailAdapter {
         options.user && options.pass
           ? { user: options.user, pass: options.pass }
           : undefined,
+      // 段階ごとの上限で、送信全体の上限ではない。socketTimeout は無通信の時間を測る
+      dnsTimeout: MAIL_SEND_TIMEOUT_MS,
+      connectionTimeout: MAIL_SEND_TIMEOUT_MS,
+      greetingTimeout: MAIL_SEND_TIMEOUT_MS,
+      socketTimeout: MAIL_SEND_TIMEOUT_MS,
     });
     this.defaultFrom = options.defaultFrom;
   }
