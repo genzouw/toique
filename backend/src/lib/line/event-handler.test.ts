@@ -11,7 +11,12 @@ import {
 } from '../../schema.js';
 import { handleLineEvent } from './event-handler.js';
 import { findActiveSession } from '../forms/engine.js';
-import type { LineFollowEvent, LineMessageEvent } from './types.js';
+import { encodePostbackData } from '../forms/messages.js';
+import type {
+  LineFollowEvent,
+  LineMessageEvent,
+  LinePostbackEvent,
+} from './types.js';
 
 import { randomUUID } from 'node:crypto';
 
@@ -450,6 +455,76 @@ describe('handleLineEvent', () => {
       .from(inboundMessages)
       .where(eq(inboundMessages.lineChannelId, channel.id));
     expect(saved).toHaveLength(0);
+  });
+
+  it('processes a redelivered postback event only once', async () => {
+    const channel = await getTestChannel();
+    const [lineUser] = await db
+      .insert(lineUsers)
+      .values({ lineChannelId: channel.id, lineUserId: TEST_USER_ID })
+      .returning();
+    const [form] = await db
+      .insert(forms)
+      .values({
+        tenantId,
+        lineChannelId: channel.id,
+        name: 'Choice',
+        status: 'published',
+        triggerKeyword: 'choice',
+        schema: {
+          startStep: 'c1',
+          steps: {
+            c1: {
+              type: 'choice',
+              field: 'color',
+              prompt: 'Pick a color',
+              choices: [
+                { label: 'Red', value: 'red', next: 's2' },
+                { label: 'Blue', value: 'blue', next: 's2' },
+              ],
+            },
+            s2: { type: 'text', field: 'f2', prompt: 'Prompt 2', next: 'end' },
+            end: { type: 'end', thanks: 'Thanks' },
+          },
+        },
+      })
+      .returning();
+    await db.insert(lineSessions).values({
+      lineUserId: lineUser!.id,
+      formId: form!.id,
+      currentStep: 'c1',
+      status: 'in_progress',
+      answers: {},
+      expiresAt: new Date(Date.now() + 100000),
+    });
+    const event: LinePostbackEvent = {
+      type: 'postback',
+      webhookEventId: 'wh-postback',
+      replyToken: 'rt-postback',
+      source: { type: 'user', userId: TEST_USER_ID },
+      timestamp: Date.now(),
+      postback: { data: encodePostbackData('c1', 'red') },
+    };
+
+    await handleLineEvent(channel, event);
+    await handleLineEvent(channel, event);
+
+    const saved = await db
+      .select()
+      .from(inboundMessages)
+      .where(eq(inboundMessages.lineChannelId, channel.id));
+    expect(saved).toHaveLength(1);
+
+    const [session] = await db
+      .select()
+      .from(lineSessions)
+      .where(eq(lineSessions.lineUserId, lineUser!.id));
+    expect(session!.currentStep).toBe('s2');
+    expect(session!.answers).toEqual({ color: 'red' });
+
+    // 2 回目も処理されると、s2 では postback を解釈できず質問を送り直す
+    const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   // 「form B」をトリガーにする 1 ステップのフォームを作る
