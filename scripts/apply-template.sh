@@ -73,6 +73,7 @@ HUSKY_FILES=(
   ".husky/pre-commit"
   ".husky/commit-msg"
   "scripts/lib/forbidden-paths.sh"
+  "scripts/lib/backend-tests.sh"
   "scripts/lib/check-database-connection.mjs"
 )
 

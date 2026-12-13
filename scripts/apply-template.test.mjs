@@ -56,6 +56,7 @@ describe('apply-template.sh のフック配布', () => {
 
     // 抽出の正規表現が壊れて 0 件になり、検査が素通りするのを防ぐ
     expect(refs).toContain('scripts/lib/forbidden-paths.sh');
+    expect(refs).toContain('scripts/lib/backend-tests.sh');
     expect(refs).toContain('scripts/lib/check-database-connection.mjs');
 
     const missing = refs.filter((ref) => !existsSync(join(targetRepo, ref)));

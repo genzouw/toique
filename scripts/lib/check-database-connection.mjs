@@ -1,5 +1,5 @@
 // .husky/pre-commit が backend のテストを実行する前に、DATABASE_URL の DB へ
-// 接続できるかを確かめる。
+// 接続できるかを確かめる。終了コードによる分岐は scripts/lib/backend-tests.sh にある。
 //
 // Usage: DATABASE_URL=<url> bun --no-install scripts/lib/check-database-connection.mjs <dir>
 //   <dir>: `postgres` パッケージを解決するディレクトリ (pre-commit では backend)

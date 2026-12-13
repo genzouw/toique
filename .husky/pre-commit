@@ -301,41 +301,10 @@ if [ -n "$changed_backend" ]; then
   echo "🔍 Running backend typecheck..."
   (cd backend && bun run typecheck)
 
-  # backend のテストの多くは実 DB に接続する (backend/src/db.ts が DATABASE_URL を読む)。
-  # DATABASE_URL を export していない開発者もコミットできるよう、未設定なら
-  # .env.example の値 (compose.yml の db サービスへホストから繋ぐ URL) を使う。
-  # どちらも無ければ空のまま渡し、postgres に依存する backend なら接続確認が
-  # 終了コード 2 で止める。
-  db_url=${DATABASE_URL:-}
-  if [ -z "$db_url" ] && [ -f .env.example ]; then
-    db_url=$(sed -n 's/^DATABASE_URL=//p' .env.example)
-  fi
-
-  # DB が起動していなければテストだけを飛ばす (CI の backend ジョブが DB 付きで必ず実行する)。
-  # 型検査と、上の秘密情報・禁止ファイルの検査は飛ばさない。--no-verify でフックごと
-  # 回避されると、それらの検査も一緒に飛ぶため。
-  # 接続できないこと (終了コード 3) と、確認自体を実行できないこと (0・3・4 以外) を分け、
-  # 後者は「DB なし」に紛れさせずにコミットを止める。backend が postgres に依存しない
-  # (終了コード 4) ときは確認できないため、テストをそのまま実行する。終了コードの定義は
-  # scripts/lib/check-database-connection.mjs にある。
-  db_probe_rc=0
-  db_probe_error=$(DATABASE_URL=$db_url bun --no-install "$(dirname "$0")/../scripts/lib/check-database-connection.mjs" backend 2>&1 >/dev/null) || db_probe_rc=$?
-
-  if [ "$db_probe_rc" -eq 0 ]; then
-    echo "🧪 Running backend tests..."
-    (cd backend && DATABASE_URL=$db_url bun run test)
-  elif [ "$db_probe_rc" -eq 3 ]; then
-    echo "⚠️  Skipping backend tests: cannot connect to the database ($db_probe_error). CI runs them."
-    echo "   To run them locally: start the database with docker compose up -d db and check DATABASE_URL"
-  elif [ "$db_probe_rc" -eq 4 ]; then
-    # .env.example の値は postgres に接続する前提のものなので渡さない
-    echo "🧪 Running backend tests..."
-    (cd backend && bun run test)
-  else
-    echo "🚨 Failed to check the database connection for backend tests (exit $db_probe_rc):"
-    echo "$db_probe_error"
-    exit "$db_probe_rc"
-  fi
+  # DB に接続できなければテストだけを飛ばす。分岐は scripts/lib/backend-tests.sh にある。
+  # shellcheck source=SCRIPTDIR/../scripts/lib/backend-tests.sh
+  . "$(dirname "$0")/../scripts/lib/backend-tests.sh"
+  run_backend_tests backend "$(dirname "$0")/../scripts/lib/check-database-connection.mjs"
 fi
 
 if [ -n "$changed_frontend_types" ]; then

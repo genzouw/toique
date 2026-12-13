@@ -1,12 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,9 +15,6 @@ import { fileURLToPath } from 'node:url';
 // 結果を決める。実際の DB とバックエンドの依存を CI のこのジョブに持ち込まないため。
 const SCRIPT_PATH = fileURLToPath(
   new URL('./check-database-connection.mjs', import.meta.url),
-);
-const PRE_COMMIT_PATH = fileURLToPath(
-  new URL('../../.husky/pre-commit', import.meta.url),
 );
 const DATABASE_URL = 'postgresql://127.0.0.1:1/db';
 
@@ -170,13 +161,5 @@ describe('check-database-connection.mjs', () => {
     const result = runCheck([moduleDir]);
 
     expect([0, 3, 4]).not.toContain(result.status);
-  });
-});
-
-describe('.husky/pre-commit', () => {
-  it('--no-install を付けて backend を起点に接続を確かめる', () => {
-    expect(readFileSync(PRE_COMMIT_PATH, 'utf8')).toContain(
-      'DATABASE_URL=$db_url bun --no-install "$(dirname "$0")/../scripts/lib/check-database-connection.mjs" backend',
-    );
   });
 });
