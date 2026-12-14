@@ -48,7 +48,7 @@ const restaurant: IndustryContent = {
     {
       title: '来店アンケート・リピーター施策',
       description:
-        '食後の感想を対話形式でヒアリング。回答者に次回使えるクーポンを配信する運用もできます。',
+        '食後の感想を対話形式でヒアリング。回答完了の返信メッセージで、次回使えるクーポンコードを案内できます。利用回数や有効期限の管理は店舗側で行います。',
     },
   ],
   formTemplateExample: JSON.stringify(
