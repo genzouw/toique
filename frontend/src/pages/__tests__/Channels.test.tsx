@@ -135,6 +135,33 @@ describe('Channels Page', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('送信中は開閉ボタンを無効にし、失敗したら開閉を戻して入力を残す', async () => {
+    let reject: (err: Error) => void = () => {};
+    vi.mocked(api.updateChannelCredentials).mockReturnValue(
+      new Promise<LineChannel>((_, r) => {
+        reject = r;
+      }),
+    );
+    await openCredentialsForm();
+    const toggle = screen.getByRole('button', {
+      name: 'Channel A の認証情報を更新',
+    });
+    const secret = screen.getByLabelText('新しい Channel Secret');
+
+    fireEvent.change(secret, { target: { value: 'new-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: '更新する' }));
+
+    await waitFor(() => expect(toggle).toBeDisabled());
+    fireEvent.click(toggle);
+    expect(secret).toBeInTheDocument();
+
+    reject(new Error('update failed'));
+
+    expect(await screen.findByText('update failed')).toBeInTheDocument();
+    expect(toggle).toBeEnabled();
+    expect(secret).toHaveValue('new-secret');
+  });
+
   it('copies the webhook URL to clipboard and shows feedback', async () => {
     const mockChannel: LineChannel = {
       id: 'item-1',

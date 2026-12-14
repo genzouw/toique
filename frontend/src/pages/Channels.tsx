@@ -224,6 +224,9 @@ const ChannelRow = memo(function ChannelRow({
   const webhookUrl = buildWebhookUrl(ch.channelId);
   const [editing, setEditing] = useState(false);
   const [updated, setUpdated] = useState(false);
+  // 送信中に開閉させると、古い要求の完了が開き直したフォームを閉じて未送信の入力を消すため、
+  // 送信中の状態を行で持ち、完了するまで開閉ボタンを無効にする
+  const [submitting, setSubmitting] = useState(false);
   return (
     <li className="px-5 py-4">
       <div className="flex items-start justify-between gap-4">
@@ -286,9 +289,10 @@ const ChannelRow = memo(function ChannelRow({
             setEditing((v) => !v);
             setUpdated(false);
           }}
+          disabled={submitting}
           aria-expanded={editing}
           aria-label={`${ch.displayName} の認証情報を更新`}
-          className="px-2 py-1.5 text-slate-700 hover:bg-slate-100 rounded-md text-xs border border-slate-300 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1 transition-colors"
+          className="px-2 py-1.5 text-slate-700 hover:bg-slate-100 rounded-md text-xs border border-slate-300 disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1 transition-colors"
         >
           認証情報を更新
         </button>
@@ -298,6 +302,8 @@ const ChannelRow = memo(function ChannelRow({
         {editing && (
           <CredentialsForm
             id={ch.id}
+            submitting={submitting}
+            onSubmittingChange={setSubmitting}
             onUpdated={() => {
               setEditing(false);
               setUpdated(true);
@@ -315,14 +321,17 @@ const ChannelRow = memo(function ChannelRow({
  */
 function CredentialsForm({
   id,
+  submitting,
+  onSubmittingChange,
   onUpdated,
 }: {
   id: string;
+  submitting: boolean;
+  onSubmittingChange: (submitting: boolean) => void;
   onUpdated: () => void;
 }) {
   const [channelSecret, setChannelSecret] = useState('');
   const [channelAccessToken, setChannelAccessToken] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 貼り付けで前後に空白が付くと署名の検証や返信が失敗するため、取り除いて送る
   const input = {
@@ -332,7 +341,7 @@ function CredentialsForm({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setSubmitting(true);
+    onSubmittingChange(true);
     setError(null);
     try {
       await api.updateChannelCredentials(id, input);
@@ -340,7 +349,7 @@ function CredentialsForm({
     } catch (err) {
       setError((err as Error).message);
     } finally {
-      setSubmitting(false);
+      onSubmittingChange(false);
     }
   }
 
