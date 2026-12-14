@@ -131,4 +131,17 @@ describe('POST /contact の通知メール', () => {
       new Error('Resend send failed: application_error: unavailable'),
     );
   });
+
+  it('通知の初期化に失敗しても成功を返す', async () => {
+    // 途中に改行を含むキーは、存在チェックを通っても Resend の生成で例外になる
+    vi.stubEnv('RESEND_API_KEY', 'test\nkey');
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+
+    await expectSuccess(postContact().response);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[notify-contact] failed to send',
+      expect.any(TypeError),
+    );
+  });
 });
