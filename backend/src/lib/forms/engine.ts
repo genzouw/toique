@@ -17,7 +17,8 @@ type Form = typeof forms.$inferSelect;
 type Session = typeof lineSessions.$inferSelect;
 type LineUser = typeof lineUsersTable.$inferSelect;
 
-// セッションの保持時間。開始時と、回答でステップが進むたびに期限をこの時間だけ先へ延ばす。
+// セッションの保持時間。開始時、回答でステップが進むたび、同じフォームのトリガーで入力中のセッションの
+// 質問を送り直すたびに、期限をこの時間だけ先へ延ばす。
 // 期限を過ぎたセッションは findActiveSession が返さない。
 const SESSION_TTL_HOURS = 72;
 
