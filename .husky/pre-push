@@ -69,11 +69,14 @@ do
   # git log はマージコミットの差分を既定では出力しないため、コンフリクト解消で加えた
   # ファイルを列挙できるように --diff-merges を指定する。dense-combined は全ての親と
   # 異なるパスだけを出力するので、取り込んだ側の変更を改めて検査せずに済む。
+  # この指定は git 2.31 以降で使える。古い git でもここで失敗して push が止まるため、
+  # 失敗時の案内に必要な版を含める。
   # shellcheck disable=SC2086 # RANGE は "<sha> --not --remotes" 等の複数トークンを意図的に含む
   if ! CHANGED_FILES=$(git log --diff-merges=dense-combined --name-only --pretty=format: --diff-filter=d $RANGE); then
     echo "🚨 [Security Error] git log failed for range: $RANGE"
     echo "Push is blocked because the commits to be pushed could not be inspected."
     echo "If the remote commit is missing locally, run 'git fetch $1 $remote_ref' and push again."
+    echo "This check requires git 2.31 or later (current: $(git --version))."
     exit 1
   fi
   FORBIDDEN_FILES=$(printf '%s\n' "$CHANGED_FILES" \

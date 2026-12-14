@@ -186,15 +186,15 @@ function realGitleaks() {
   return {};
 }
 
-// --diff-merges=remerge を知らない git (2.36 より前) を再現する
-function withOldGit() {
+// 指定した引数 (sh の case のパターン) を知らない古い git を再現する
+function withOldGit(unknownArg) {
   const binDir = join(workDir, 'old-git');
   mkdirSync(binDir);
   writeFileSync(
     join(binDir, 'git'),
     `#!/bin/sh
 for arg in "$@"; do
-  [ "$arg" = "--diff-merges=remerge" ] && exit 128
+  case "$arg" in ${unknownArg}) exit 128 ;; esac
 done
 exec "${Bun.which('git')}" "$@"
 `,
@@ -279,9 +279,20 @@ describe('.husky/pre-push のマージコミットの検査', () => {
     const { localSha, remoteSha } = mergeWithConflict(() =>
       write('app.txt', PRIVATE_KEY),
     );
-    const result = prePush([[localSha, remoteSha]], withOldGit());
+    const result = prePush([[localSha, remoteSha]], withOldGit('--diff-merges=remerge'));
     expect(result.status).toBe(1);
     expect(result.stdout).toContain('gitleaks detected secrets');
+  });
+
+  it('git 2.31 より前では、必要な版を案内して push を止める', () => {
+    const base = commit('README.md');
+    const sha = commit('index.ts');
+    const result = prePush(
+      [[sha, base]],
+      withOldGit('--diff-merges=dense-combined'),
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('requires git 2.31 or later');
   });
 
   it('リモートにある秘密をマージで取り込んでも push を通す', () => {
