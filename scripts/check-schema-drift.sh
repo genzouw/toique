@@ -23,7 +23,7 @@ printf '%s\n' "$out"
 
 changed=$(git status --porcelain -- db/migrations)
 if [[ -n "$changed" || "$out" != *'No schema changes, nothing to migrate'* ]]; then
-  echo "::error file=backend/src/schema.ts::schema.ts と db/migrations が一致しません。bun --cwd backend run db:generate を実行し、生成されたファイルをコミットしてください（列の改名・削除はローカルの TTY で実行して対話に答える）"
+  echo "::error file=backend/src/schema.ts::schema.ts と db/migrations が一致しません。bun run --cwd backend db:generate を実行し、生成されたファイルをコミットしてください（列の改名・削除はローカルの TTY で実行して対話に答える）"
   if [[ -n "$changed" ]]; then
     printf '%s\n' "$changed"
   fi

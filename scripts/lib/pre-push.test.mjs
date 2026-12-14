@@ -1,0 +1,172 @@
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// .husky/pre-push は、push する範囲を git log で読めないときに push を止める。
+// 以前は git log の失敗がパイプラインで捨てられ、検査できないまま push が通っていた
+// (Issue #1236)。本物の pre-push を一時リポジトリで起動して固定する。
+const PRE_PUSH_PATH = fileURLToPath(
+  new URL('../../.husky/pre-push', import.meta.url),
+);
+
+const Z40 = '0'.repeat(40);
+// どのリポジトリにも存在しないコミット
+const MISSING_SHA = '1'.repeat(40);
+
+// gitleaks の無い環境を再現するときに、PATH へ置くコマンド
+const COMMANDS_WITHOUT_GITLEAKS = ['git', 'sh', 'grep', 'sort', 'dirname'];
+
+let workDir;
+let repoDir;
+let env;
+
+// 利用者の git 設定や、フックから起動されたときの GIT_DIR 等に左右されないようにする
+function isolatedEnv() {
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')),
+  );
+  return {
+    ...inherited,
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: 'test',
+    GIT_AUTHOR_EMAIL: 'test@example.com',
+    GIT_COMMITTER_NAME: 'test',
+    GIT_COMMITTER_EMAIL: 'test@example.com',
+  };
+}
+
+function git(args) {
+  const result = spawnSync('git', args, {
+    cwd: repoDir,
+    encoding: 'utf8',
+    env,
+  });
+  if (result.status !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
+  }
+  return result.stdout.trim();
+}
+
+function commit(path) {
+  writeFileSync(join(repoDir, path), 'placeholder\n');
+  git(['add', '-f', '--', path]);
+  git(['commit', '--quiet', '--no-verify', '-m', `add ${path}`]);
+  return git(['rev-parse', 'HEAD']);
+}
+
+// 本物の git は sh を起動する。PATH を差し替えても影響を受けないよう絶対パスで呼ぶ
+function prePush(refs, extraEnv = {}) {
+  const input = refs
+    .map(
+      ([localSha, remoteSha]) =>
+        `refs/heads/main ${localSha} refs/heads/main ${remoteSha}\n`,
+    )
+    .join('');
+  return spawnSync('/bin/sh', [PRE_PUSH_PATH, 'origin', 'unused-url'], {
+    cwd: repoDir,
+    encoding: 'utf8',
+    env: { ...env, ...extraEnv },
+    input,
+  });
+}
+
+// 実物の gitleaks と同じく、範囲が不正でも終了コード 0 を返す
+function withGitleaks() {
+  const binDir = join(workDir, 'with-gitleaks');
+  mkdirSync(binDir);
+  writeFileSync(join(binDir, 'gitleaks'), '#!/bin/sh\nexit 0\n');
+  chmodSync(join(binDir, 'gitleaks'), 0o755);
+  return { PATH: `${binDir}:${process.env.PATH}` };
+}
+
+function withoutGitleaks() {
+  const binDir = join(workDir, 'without-gitleaks');
+  mkdirSync(binDir);
+  for (const command of COMMANDS_WITHOUT_GITLEAKS) {
+    symlinkSync(Bun.which(command), join(binDir, command));
+  }
+  return { PATH: binDir, XDG_CACHE_HOME: join(workDir, 'empty-cache') };
+}
+
+beforeEach(() => {
+  workDir = mkdtempSync(join(tmpdir(), 'pre-push-test-'));
+  repoDir = join(workDir, 'repo');
+  mkdirSync(repoDir);
+  env = isolatedEnv();
+  git(['init', '--quiet']);
+});
+
+afterEach(() => {
+  rmSync(workDir, { recursive: true, force: true });
+});
+
+describe('.husky/pre-push の git log の失敗', () => {
+  for (const [label, gitleaksEnv] of [
+    ['gitleaks があるとき', withGitleaks],
+    ['gitleaks が無いとき', withoutGitleaks],
+  ]) {
+    it(`${label}、remote_sha がローカルに無ければ push を止める`, () => {
+      const sha = commit('README.md');
+      const result = prePush([[sha, MISSING_SHA]], gitleaksEnv());
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain(
+        `git log failed for range: ${MISSING_SHA}..${sha}`,
+      );
+      expect(result.stdout).toContain('git fetch origin refs/heads/main');
+    });
+
+    it(`${label}、範囲を読めて禁止ファイルが無ければ push を通す`, () => {
+      const base = commit('README.md');
+      const sha = commit('index.ts');
+      const result = prePush([[sha, base]], gitleaksEnv());
+      expect(result.stdout).not.toContain('Security Error');
+      expect(result.status).toBe(0);
+    });
+  }
+
+  it('新規ブランチの push は、範囲を読めて禁止ファイルが無ければ通す', () => {
+    const sha = commit('README.md');
+    const result = prePush([[sha, Z40]], withGitleaks());
+    expect(result.stdout).not.toContain('Security Error');
+    expect(result.status).toBe(0);
+  });
+
+  it('2 件目の ref の範囲を読めないときも push を止める', () => {
+    const base = commit('README.md');
+    const sha = commit('index.ts');
+    const result = prePush(
+      [
+        [sha, base],
+        [sha, MISSING_SHA],
+      ],
+      withGitleaks(),
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(`git log failed for range: ${MISSING_SHA}`);
+  });
+
+  it('ブランチの削除は、remote_sha がローカルに無くても止めない', () => {
+    commit('README.md');
+    const result = prePush([[Z40, MISSING_SHA]], withGitleaks());
+    expect(result.status).toBe(0);
+  });
+
+  it('git log の出力を受けた後も、禁止ファイルを含む push を止める', () => {
+    const base = commit('README.md');
+    const sha = commit('server.pem');
+    const result = prePush([[sha, base]], withGitleaks());
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('server.pem');
+  });
+});

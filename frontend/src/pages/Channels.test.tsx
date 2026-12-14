@@ -11,6 +11,9 @@ vi.mock('../lib/api', () => ({
   },
 }));
 
+const DELETE_CONFIRM_MESSAGE =
+  'チャネル「Test Channel 1」を削除しますか？\nこのチャネルのフォーム・回答・受信メッセージ・LINE ユーザーの情報もまとめて削除され、元に戻せません。';
+
 describe('Channels Page', () => {
   const mockChannels: LineChannel[] = [
     {
@@ -75,7 +78,7 @@ describe('Channels Page', () => {
       });
       fireEvent.click(deleteButtons[0]!);
 
-      expect(window.confirm).toHaveBeenCalledWith('削除してよろしいですか？');
+      expect(window.confirm).toHaveBeenCalledWith(DELETE_CONFIRM_MESSAGE);
 
       await waitFor(() => {
         expect(api.deleteChannel).toHaveBeenCalledWith('ch-1');
@@ -98,7 +101,7 @@ describe('Channels Page', () => {
       });
       fireEvent.click(deleteButtons[0]!);
 
-      expect(window.confirm).toHaveBeenCalledWith('削除してよろしいですか？');
+      expect(window.confirm).toHaveBeenCalledWith(DELETE_CONFIRM_MESSAGE);
 
       expect(api.deleteChannel).not.toHaveBeenCalled();
       // Only called on initial load
