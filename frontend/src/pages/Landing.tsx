@@ -56,9 +56,9 @@ const USE_CASES: UseCaseCard[] = [
   {
     icon: Activity,
     title: '日々の出費や習慣の記録',
-    category: '生活の自動化',
+    category: '生活の記録',
     description:
-      '「今日の支出は？」「運動した？」などの質問を定期的に自動送信。回答はCSVでエクスポートでき、手軽に記録を管理できます。',
+      '「記録」などのキーワードを送ると、「今日の支出は？」「運動した？」などの質問が始まります。回答はCSVでエクスポートでき、手軽に記録を管理できます。',
   },
 ];
 
@@ -220,7 +220,7 @@ export default function Landing() {
             業種別の活用シーン（美容室・飲食店・ECなど）
           </h2>
           <p className="mt-4 text-center text-slate-600 max-w-2xl mx-auto">
-            Toiqueは、様々な業種での業務効率化や、個人の生活の自動化・記録に活用できます。
+            Toiqueは、様々な業種での業務効率化や、個人の生活の記録に活用できます。
           </p>
           <div className="mt-10 grid gap-8 sm:grid-cols-2">
             {USE_CASES.map((u) => (
