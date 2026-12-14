@@ -9,6 +9,7 @@ vi.mock('../../lib/api', () => ({
     listChannels: vi.fn(),
     createChannel: vi.fn(),
     deleteChannel: vi.fn(),
+    updateChannelCredentials: vi.fn(),
   },
 }));
 
@@ -71,6 +72,66 @@ describe('Channels Page', () => {
 
     expect(
       screen.queryByText('/webhooks/line/<Channel ID>'),
+    ).not.toBeInTheDocument();
+  });
+
+  async function openCredentialsForm() {
+    const mockChannel: LineChannel = {
+      id: 'item-1',
+      tenantId: 'tenant-1',
+      channelId: '2001234567',
+      displayName: 'Channel A',
+      isActive: true,
+      createdAt: '2024-01-01T00:00:00.000Z',
+    };
+    vi.mocked(api.listChannels).mockResolvedValue([mockChannel]);
+    render(<Channels />);
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Channel A の認証情報を更新',
+      }),
+    );
+  }
+
+  it('入力した認証情報だけを前後の空白を除いて送り、フォームを閉じる', async () => {
+    vi.mocked(api.updateChannelCredentials).mockResolvedValue(
+      {} as LineChannel,
+    );
+    await openCredentialsForm();
+    const submit = screen.getByRole('button', { name: '更新する' });
+    expect(submit).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('新しい Channel Access Token'), {
+      target: { value: '  new-token  ' },
+    });
+    fireEvent.click(submit);
+
+    expect(
+      await screen.findByText('認証情報を更新しました'),
+    ).toBeInTheDocument();
+    expect(api.updateChannelCredentials).toHaveBeenCalledWith('item-1', {
+      channelSecret: undefined,
+      channelAccessToken: 'new-token',
+    });
+    expect(
+      screen.queryByRole('button', { name: '更新する' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('更新に失敗したらエラーを表示し、入力を残す', async () => {
+    vi.mocked(api.updateChannelCredentials).mockRejectedValue(
+      new Error('update failed'),
+    );
+    await openCredentialsForm();
+    const secret = screen.getByLabelText('新しい Channel Secret');
+
+    fireEvent.change(secret, { target: { value: 'new-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: '更新する' }));
+
+    expect(await screen.findByText('update failed')).toBeInTheDocument();
+    expect(secret).toHaveValue('new-secret');
+    expect(
+      screen.queryByText('認証情報を更新しました'),
     ).not.toBeInTheDocument();
   });
 

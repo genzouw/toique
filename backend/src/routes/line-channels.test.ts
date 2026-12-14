@@ -85,6 +85,89 @@ describe('line-channels routes', () => {
     expect(body[0]).not.toHaveProperty('channelAccessToken');
   });
 
+  async function createChannel() {
+    const res = await buildApp().request('/api/v1/line-channels', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        channelId: TEST_CHANNEL_ID,
+        channelSecret: 's',
+        channelAccessToken: 't',
+        displayName: 'Test Brand',
+      }),
+    });
+    const { id } = (await res.json()) as { id: string };
+    return id;
+  }
+
+  function patch(id: string, body: unknown) {
+    return buildApp().request(`/api/v1/line-channels/${id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  function storedChannel() {
+    return db
+      .select({
+        channelId: lineChannels.channelId,
+        channelSecret: lineChannels.channelSecret,
+        channelAccessToken: lineChannels.channelAccessToken,
+      })
+      .from(lineChannels)
+      .where(eq(lineChannels.channelId, TEST_CHANNEL_ID));
+  }
+
+  it.each([
+    [{ channelSecret: 's2' }, 's2', 't'], // pragma: allowlist secret
+    [{ channelAccessToken: 't2' }, 's', 't2'],
+    [{ channelSecret: 's2', channelAccessToken: 't2' }, 's2', 't2'], // pragma: allowlist secret
+  ])(
+    'PATCH %o は指定した認証情報だけを差し替え、応答に含めない',
+    async (input, channelSecret, channelAccessToken) => {
+      const id = await createChannel();
+
+      // channelId は指定されても変更しない
+      const res = await patch(id, { ...input, channelId: 'changed' });
+
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body.id).toBe(id);
+      expect(body).not.toHaveProperty('channelSecret');
+      expect(body).not.toHaveProperty('channelAccessToken');
+      expect(await storedChannel()).toEqual([
+        { channelId: TEST_CHANNEL_ID, channelSecret, channelAccessToken },
+      ]);
+    },
+  );
+
+  it.each([{}, { channelSecret: '' }, { channelAccessToken: '' }])(
+    'PATCH %o は 400 を返し、何も変更しない',
+    async (input) => {
+      const id = await createChannel();
+
+      const res = await patch(id, input);
+
+      expect(res.status).toBe(400);
+      expect(await storedChannel()).toEqual([
+        {
+          channelId: TEST_CHANNEL_ID,
+          channelSecret: 's',
+          channelAccessToken: 't',
+        },
+      ]);
+    },
+  );
+
+  it.each(['not-a-uuid', '11111111-1111-4111-8111-111111111111'])(
+    'PATCH は存在しない ID %s に 404 を返す',
+    async (id) => {
+      const res = await patch(id, { channelSecret: 's2' }); // pragma: allowlist secret
+      expect(res.status).toBe(404);
+    },
+  );
+
   it('DELETE removes a channel by id', async () => {
     const app = buildApp();
     const created = await app.request('/api/v1/line-channels', {

@@ -215,6 +215,8 @@ const ChannelRow = memo(function ChannelRow({
   onCopy: (channelId: string, itemId: string) => void;
 }) {
   const webhookUrl = buildWebhookUrl(ch.channelId);
+  const [editing, setEditing] = useState(false);
+  const [updated, setUpdated] = useState(false);
   return (
     <li className="px-5 py-4">
       <div className="flex items-start justify-between gap-4">
@@ -270,9 +272,113 @@ const ChannelRow = memo(function ChannelRow({
           </button>
         </div>
       </div>
+      <div className="mt-3">
+        <button
+          type="button"
+          onClick={() => {
+            setEditing((v) => !v);
+            setUpdated(false);
+          }}
+          aria-expanded={editing}
+          aria-label={`${ch.displayName} の認証情報を更新`}
+          className="px-2 py-1.5 text-slate-700 hover:bg-slate-100 rounded-md text-xs border border-slate-300 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1 transition-colors"
+        >
+          認証情報を更新
+        </button>
+        <div role="status" className="text-xs text-slate-700">
+          {updated ? '認証情報を更新しました' : ''}
+        </div>
+        {editing && (
+          <CredentialsForm
+            id={ch.id}
+            onUpdated={() => {
+              setEditing(false);
+              setUpdated(true);
+            }}
+          />
+        )}
+      </div>
     </li>
   );
 });
+
+/**
+ * 再発行した Channel Secret / Channel Access Token を差し替えるフォーム。
+ * 保存済みの値は API が返さないため表示せず、空欄の項目は送らない。
+ */
+function CredentialsForm({
+  id,
+  onUpdated,
+}: {
+  id: string;
+  onUpdated: () => void;
+}) {
+  const [channelSecret, setChannelSecret] = useState('');
+  const [channelAccessToken, setChannelAccessToken] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // 貼り付けで前後に空白が付くと署名の検証や返信が失敗するため、取り除いて送る
+  const input = {
+    channelSecret: channelSecret.trim() || undefined,
+    channelAccessToken: channelAccessToken.trim() || undefined,
+  };
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      await api.updateChannelCredentials(id, input);
+      onUpdated();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-4"
+    >
+      <Field
+        label="新しい Channel Secret"
+        value={channelSecret}
+        onChange={setChannelSecret}
+        placeholder="変更しない場合は空欄"
+        type="password"
+        required={false}
+      />
+      <Field
+        label="新しい Channel Access Token"
+        value={channelAccessToken}
+        onChange={setChannelAccessToken}
+        placeholder="変更しない場合は空欄"
+        type="password"
+        required={false}
+      />
+      {error && (
+        <div
+          role="alert"
+          className="md:col-span-2 p-3 rounded-md bg-red-50 text-red-700 text-sm"
+        >
+          {error}
+        </div>
+      )}
+      <div className="md:col-span-2 flex justify-end">
+        <LoadingButton
+          type="submit"
+          loading={submitting}
+          disabled={!input.channelSecret && !input.channelAccessToken}
+          className="px-4 py-2 bg-slate-900 text-white rounded-md text-sm disabled:opacity-50"
+        >
+          {submitting ? '更新中…' : '更新する'}
+        </LoadingButton>
+      </div>
+    </form>
+  );
+}
 
 function Field({
   label,
@@ -305,6 +411,7 @@ function Field({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         required={required}
+        autoComplete={type === 'password' ? 'new-password' : undefined}
         className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-slate-900"
       />
     </div>

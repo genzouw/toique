@@ -62,12 +62,14 @@ const articles: FaqArticle[] = [
     category: 'line-setup',
     question: 'チャネルアクセストークンの更新はどうしますか？',
     answerParagraphs: [
-      'LINE Developers Console で発行する「Channel access token (long-lived)」は有効期限がありません。ただし、セキュリティ上の理由からトークンを再発行した場合は、Toique 側のチャネル設定画面から新しいトークンを登録し直す必要があります。',
-      'トークンの更新は Toique の「LINE チャネル」画面の該当チャネルを開き、「編集」から新しい値を貼り付けるだけで完了します。Webhook URL の再設定は不要です。',
+      'LINE Developers Console で発行する「Channel access token (long-lived)」は有効期限がありません。ただし、セキュリティ上の理由などでトークンや Channel Secret を再発行した場合は、Toique 側に新しい値を登録し直す必要があります。',
+      'Toique の「LINEチャネル管理」画面で該当チャネルの「認証情報を更新」を開き、新しい値を貼り付けて「更新する」を押してください。空欄の項目は変更されません。Webhook URL の再設定は不要です。',
+      '再発行してから更新するまでの間、Channel Secret が古いとメッセージを受信できず、トークンが無効になっていると自動返信ができません。再発行後は早めに更新してください。',
+      '更新のためにチャネルを削除する必要はありません。チャネルを削除すると、そのチャネルのフォーム・回答・受信メッセージもまとめて削除されます。',
       '短期間で自動失効する「stateless access token」は現時点で対応していません。long-lived トークンをご利用ください。',
     ],
     relatedSlugs: ['line-webhook-url', 'security-encryption'],
-    updatedAt: '2026-04-23',
+    updatedAt: '2026-12-14',
   },
   {
     slug: 'line-console-stuck',
