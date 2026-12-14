@@ -19,6 +19,12 @@ import { fileURLToPath } from 'node:url';
 const PRE_PUSH_PATH = fileURLToPath(
   new URL('../../.husky/pre-push', import.meta.url),
 );
+const PRE_COMMIT_PATH = fileURLToPath(
+  new URL('../../.husky/pre-commit', import.meta.url),
+);
+const FORBIDDEN_PATHS_WORKFLOW_PATH = fileURLToPath(
+  new URL('../../.github/workflows/forbidden-paths.yml', import.meta.url),
+);
 
 const Z40 = '0'.repeat(40);
 // どのリポジトリにも存在しないコミット
@@ -282,4 +288,56 @@ describe('.husky/pre-push の log.showSignature の設定', () => {
     expect(result.status).toBe(1);
     expect(result.stdout).toContain('\n.env\n');
   });
+});
+
+// pre-commit と CI も同じ理由で `-z` が要る。競合の解消などで落ちたら気づけるようにする
+describe('pre-commit と forbidden-paths.yml の引用符付きで出力されるパス', () => {
+  it('pre-commit は、非 ASCII の名前の禁止ファイルのコミットを止める', () => {
+    // 先頭の lint-staged は、パスの検査と関係ないため何もしないコマンドに差し替える
+    const binDir = join(workDir, 'stub-bun');
+    mkdirSync(binDir);
+    writeFileSync(join(binDir, 'bun'), '#!/bin/sh\nexit 0\n');
+    chmodSync(join(binDir, 'bun'), 0o755);
+    writeFileSync(join(repoDir, '鍵.pem'), 'placeholder\n');
+    git(['add', '--', '鍵.pem']);
+    const result = spawnSync('/bin/sh', [PRE_COMMIT_PATH], {
+      cwd: repoDir,
+      encoding: 'utf8',
+      env: { ...env, PATH: `${binDir}:${process.env.PATH}` },
+    });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('staged for commit:\n鍵.pem\n');
+  });
+
+  // SCAN_BASE の有無で、git log を実行する行が分かれる
+  for (const [label, scanBase] of [
+    ['コミット範囲の検査', (base) => base],
+    ['新規ブランチの検査', () => ''],
+  ]) {
+    it(`CI の${label}は、非 ASCII の名前の禁止ファイルで失敗する`, () => {
+      const workflow = Bun.YAML.parse(
+        readFileSync(FORBIDDEN_PATHS_WORKFLOW_PATH, 'utf8'),
+      );
+      const { run } = Object.values(workflow.jobs)
+        .flatMap((job) => job.steps)
+        .find((step) => step.run?.includes('FORBIDDEN_FILES'));
+      const base = commit('README.md');
+      git(['update-ref', 'refs/remotes/origin/main', base]);
+      const sha = commit('鍵.pem');
+      const result = spawnSync('bash', ['-c', run], {
+        cwd: repoDir,
+        encoding: 'utf8',
+        env: {
+          ...env,
+          DEFAULT_BRANCH: 'main',
+          EVENT_NAME: 'push',
+          PR_HEAD_SHA: '',
+          PUSH_CURRENT_SHA: sha,
+          SCAN_BASE: scanBase(base),
+        },
+      });
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain('\n鍵.pem\n');
+    });
+  }
 });
