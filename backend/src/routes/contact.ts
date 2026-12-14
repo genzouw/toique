@@ -118,8 +118,9 @@ app.post('/', async (c) => {
     tenantName = t?.name ?? null;
   }
 
-  // 通知は best-effort (失敗してもレスポンスには影響させない)
-  void notifyContact({
+  // Cloud Run のリクエストベースの課金では、応答の後は CPU が割り当てられないため、送信の完了を待ってから応答する。
+  // 通知は best-effort で、失敗と時間切れは notifyContact がログに残すだけにして成功を返す。
+  await notifyContact({
     id: inserted.id,
     name,
     email,

@@ -111,6 +111,8 @@ services:
     volumes:
       - ./frontend/src:/app/src
       - ./frontend/vite.config.ts:/app/vite.config.ts
+      # テストが料金と上限の表示の突き合わせに読む (/app/src から ../../backend で参照する)。
+      - ./backend/src/lib/plan-config.ts:/backend/src/lib/plan-config.ts:ro
     depends_on:
       - backend
 
