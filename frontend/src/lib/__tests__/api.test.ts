@@ -1,5 +1,5 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { clearAdminAuth, setAdminAuth } from '../admin-auth';
 
 describe('API client library', () => {
@@ -33,6 +33,35 @@ describe('API client library', () => {
           }),
         }),
       );
+    });
+  });
+
+  describe('ApiError', () => {
+    it('keeps the status and the error field of a JSON body', async () => {
+      fetchSpy.mockResolvedValue({
+        ok: false,
+        status: 409,
+        text: () => Promise.resolve('{"error":"重複しています"}'),
+      } as Response);
+
+      const err = await api.listForms().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApiError);
+      expect(err).toMatchObject({
+        status: 409,
+        serverError: '重複しています',
+        message: 'API error: 409 {"error":"重複しています"}',
+      });
+    });
+
+    it('leaves serverError undefined for a text body', async () => {
+      fetchSpy.mockResolvedValue({
+        ok: false,
+        status: 400,
+        text: () => Promise.resolve('Bad Request'),
+      } as Response);
+
+      const err = await api.listForms().catch((e: unknown) => e);
+      expect(err).toMatchObject({ status: 400, serverError: undefined });
     });
   });
 
