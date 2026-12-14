@@ -12,8 +12,9 @@ import { PLAN_PRICES, formatPriceWithSymbol } from '../../lib/pricing';
 import Landing from '../Landing';
 import Pricing from '../Pricing';
 
-// 料金ページ・FAQ・LP の上限と料金は frontend に手書きしているため、
-// 課金と上限の判定に使う backend の値と一致することを検査する。
+// 料金ページ・FAQ・LP の上限と料金は frontend に手書きしているため、backend の値と一致することを検査する。
+// 上限は backend の判定に使う値、料金は backend の定義値と比べる。
+// 請求額を決める Stripe の価格 (STRIPE_PRO_PRICE_ID) との一致は検査しない。
 
 vi.mock('../../lib/auth-client', () => ({
   useSession: () => ({ data: null }),
