@@ -83,6 +83,7 @@ async function eraseUnsentMessage(
  * message と unsend は別の Webhook リクエストで届き、処理の順序は保証されない。
  * そのため取り消しを line_unsent_messages に残し、message の側も INSERT の後でこの記録を引く。
  * 両方が「書いてから読む」順になっているので、どちらの順で処理されても少なくとも一方が相手の書き込みを見つける。
+ * 消去に失敗すると行に本文が残るが、一覧 API はこの記録を見て本文を返さない。
  */
 async function handleUnsendEvent(
   channel: Channel,

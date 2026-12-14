@@ -2,7 +2,12 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import db from '../db.js';
-import { lineChannels, inboundMessages, tenants } from '../schema.js';
+import {
+  lineChannels,
+  lineUnsentMessages,
+  inboundMessages,
+  tenants,
+} from '../schema.js';
 import messagesRoute from './messages.js';
 
 let tenantId: string;
@@ -172,5 +177,46 @@ describe('messages route', () => {
     expect(body).toHaveLength(2);
     expect(body[0]!.unsentAt).toBeNull();
     expect(body[1]!.unsentAt).toBe(unsentAt.toISOString());
+  });
+
+  it('GET /api/v1/messages hides the text of a recorded unsend even if the row was not erased', async () => {
+    const unsentAt = new Date('2026-04-15T10:05:00Z');
+    const rawEvent = (id: string) => ({ type: 'message', message: { id } });
+    await db.insert(inboundMessages).values([
+      // 取り消しを記録した後、本文の消去に失敗した行
+      {
+        lineChannelId: channelRowId,
+        eventType: 'message',
+        messageType: 'text',
+        text: 'unsent but left in the row',
+        rawEvent: rawEvent('m-left'),
+        receivedAt: new Date('2026-04-15T10:00:00Z'),
+      },
+      // 同じ messageId の取り消しが別のチャネルにだけ記録されている行
+      {
+        lineChannelId: channelRowId,
+        eventType: 'message',
+        messageType: 'text',
+        text: 'kept',
+        rawEvent: rawEvent('m-other'),
+        receivedAt: new Date('2026-04-16T10:00:00Z'),
+      },
+    ]);
+    await db.insert(lineUnsentMessages).values([
+      { lineChannelId: channelRowId, messageId: 'm-left', unsentAt },
+      { lineChannelId: otherChannelRowId, messageId: 'm-other', unsentAt },
+    ]);
+
+    const app = buildApp();
+    const res = await app.request('/api/v1/messages');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Array<{
+      text: string | null;
+      unsentAt: string | null;
+    }>;
+    expect(body.map((m) => [m.text, m.unsentAt])).toEqual([
+      ['kept', null],
+      [null, unsentAt.toISOString()],
+    ]);
   });
 });
