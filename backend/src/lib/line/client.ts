@@ -21,6 +21,9 @@ export type LineTextMessage = {
 
 export type LineMessage = LineTextMessage; // 拡張余地
 
+// Webhook は返信の完了を待ってから応答するため、LINE API が応答しないときは打ち切る。
+const REPLY_TIMEOUT_MS = 5_000;
+
 export type ReplyMessageInput = {
   accessToken: string;
   replyToken: string;
@@ -39,6 +42,8 @@ export async function replyMessage({
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ replyToken, messages }),
+    // 時間切れは LINE に届いたかが分からないため、再試行せず例外を呼び出し元へ伝える
+    signal: AbortSignal.timeout(REPLY_TIMEOUT_MS),
   });
   if (!res.ok) {
     const text = await res.text();
