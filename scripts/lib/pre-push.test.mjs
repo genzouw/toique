@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // .husky/pre-push は、push する範囲を git log で読めないときに push を止める。
@@ -24,7 +24,16 @@ const Z40 = '0'.repeat(40);
 const MISSING_SHA = '1'.repeat(40);
 
 // gitleaks の無い環境を再現するときに、PATH へ置くコマンド
-const COMMANDS_WITHOUT_GITLEAKS = ['git', 'sh', 'grep', 'sort', 'dirname'];
+const COMMANDS_WITHOUT_GITLEAKS = [
+  'git',
+  'sh',
+  'grep',
+  'sort',
+  'dirname',
+  'tr',
+  'mktemp',
+  'rm',
+];
 
 let workDir;
 let repoDir;
@@ -59,6 +68,7 @@ function git(args) {
 }
 
 function commit(path) {
+  mkdirSync(dirname(join(repoDir, path)), { recursive: true });
   writeFileSync(join(repoDir, path), 'placeholder\n');
   git(['add', '-f', '--', path]);
   git(['commit', '--quiet', '--no-verify', '-m', `add ${path}`]);
@@ -168,5 +178,75 @@ describe('.husky/pre-push の git log の失敗', () => {
     const result = prePush([[sha, base]], withGitleaks());
     expect(result.status).toBe(1);
     expect(result.stdout).toContain('server.pem');
+  });
+});
+
+// ファイルシステムが受け付けない名前（不正な UTF-8）も作れるように、索引へ直接登録する
+function commitRawPath(pathBytes) {
+  writeFileSync(join(repoDir, 'blob'), 'placeholder\n');
+  const blob = git(['hash-object', '-w', 'blob']);
+  const result = spawnSync('git', ['update-index', '-z', '--index-info'], {
+    cwd: repoDir,
+    env,
+    input: Buffer.concat([
+      Buffer.from(`100644 ${blob}\t`),
+      pathBytes,
+      Buffer.from('\0'),
+    ]),
+  });
+  expect(result.status).toBe(0);
+  git(['commit', '--quiet', '--no-verify', '-m', 'add raw path']);
+  return git(['rev-parse', 'HEAD']);
+}
+
+// git は、非 ASCII・引用符・バックスラッシュ・改行を含むパスを `-z` なしでは引用符で
+// 囲んで出力する (Issue #1262)
+describe('.husky/pre-push の引用符付きで出力されるパス', () => {
+  for (const [label, path, shown] of [
+    ['非 ASCII の名前', '鍵.pem', '鍵.pem'],
+    ['非 ASCII のディレクトリ', '設定/.env', '設定/.env'],
+    ['二重引用符を含む名前', 'q"uote.pem', 'q"uote.pem'],
+    ['バックスラッシュを含む名前', 'back\\slash.pem', 'back\\slash.pem'],
+    ['改行を含む名前', 'new\nline.pem', 'new?line.pem'],
+  ]) {
+    it(`${label}の禁止ファイルは push を止める`, () => {
+      const base = commit('README.md');
+      const sha = commit(path);
+      const result = prePush([[sha, base]], withGitleaks());
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain(`\n${shown}\n`);
+    });
+  }
+
+  it('不正な UTF-8 の名前の禁止ファイルは push を止める', () => {
+    const base = commit('README.md');
+    const sha = commitRawPath(
+      Buffer.concat([Buffer.from([0xff]), Buffer.from('.pem')]),
+    );
+    // UTF-8 のロケールでも検出できることを確かめる
+    const result = prePush([[sha, base]], {
+      ...withGitleaks(),
+      LC_ALL: 'C.UTF-8',
+    });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('.pem');
+  });
+
+  // 区切りの NUL や改行が名前の先頭に残ると、パスの先頭を条件にするパターンが外れる
+  it('途中のコミットにある、名前の先頭が条件の禁止ファイルも止める', () => {
+    const base = commit('README.md');
+    commit('pr_body.md');
+    const sha = commit('index.ts');
+    const result = prePush([[sha, base]], withGitleaks());
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('\npr_body.md\n');
+  });
+
+  it('非 ASCII のディレクトリの .env.example は push を通す', () => {
+    const base = commit('README.md');
+    const sha = commit('設定/.env.example');
+    const result = prePush([[sha, base]], withGitleaks());
+    expect(result.stdout).not.toContain('Security Error');
+    expect(result.status).toBe(0);
   });
 });

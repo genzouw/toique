@@ -9,6 +9,11 @@ set -e
 
 z40=0000000000000000000000000000000000000000
 
+# git log の NUL 区切りの出力を受ける一時ファイル。コマンド置換は NUL を捨てるため、
+# 変数では受けられない。
+LOG_FILE=$(mktemp)
+trap 'rm -f "$LOG_FILE"' EXIT
+
 # Gitleaks の準備
 # shellcheck source=SCRIPTDIR/../scripts/lib/find-gitleaks-bin.sh
 . "$(dirname "$0")/../scripts/lib/find-gitleaks-bin.sh"
@@ -58,17 +63,22 @@ do
   # POSIX sh には pipefail が無く、パイプラインにつなぐと git log の失敗が捨てられて
   # 「該当なし」になる。出力を先に受けて終了コードを確かめ、失敗したら push を止める。
   # 後段の gitleaks は範囲が不正でも 0 件として終了コード 0 を返すため、ここで止める。
+  # `-z` を付けないと、git は非 ASCII や引用符を含むパスを引用符で囲んで出力し、`$` で
+  # 終わる正規表現に一致しない。
   # shellcheck disable=SC2086 # RANGE は "<sha> --not --remotes" 等の複数トークンを意図的に含む
-  if ! CHANGED_FILES=$(git log --name-only --pretty=format: --diff-filter=d $RANGE); then
+  if ! git log -z --name-only --pretty=format: --diff-filter=d $RANGE >"$LOG_FILE"; then
     echo "🚨 [Security Error] git log failed for range: $RANGE"
     echo "Push is blocked because the commits to be pushed could not be inspected."
     echo "If the remote commit is missing locally, run 'git fetch $1 $remote_ref' and push again."
     exit 1
   fi
+  # NUL を改行に変え、パス内の改行は `?` にして 1 行 1 件にする。
+  # `LC_ALL=C` は、不正な UTF-8 のパスを grep がバイナリ扱いして出力しないのを防ぐ。
+  CHANGED_FILES=$(LC_ALL=C tr '\n\000' '?\n' <"$LOG_FILE")
   FORBIDDEN_FILES=$(printf '%s\n' "$CHANGED_FILES" \
-    | grep -E '((^|/)\.env.*|\.cursor/.*|\.claude/.*|\.aider.*|\.windsurf/.*|\.jules/.*|\.Jules/.*|.*credentials.*\.json|.*secret.*\.json|.*\.pem|.*\.key|.*\.p12|.*\.p8|.*\.keystore|.*\.jks|.*_rsa|.*_ed25519|.*_ecdsa|.*\.sqlite|.*\.db|.*\.log|\.npmrc|\.netrc|.*\.tfstate(\..*)?|(^|/)cdktf\.out(/.*)?|(^|/)\.terraform(/.*)?|(^|/)(pr[_-]body|pr[_-]description|issue[_-]body|commit[_-]msg)[^/]*\.(txt|md)|.*\.(http|rest|patch|diff|local))$' \
-    | grep -Ev '(^|/)\.env\.(example|sample|template|dist)$' \
-    | sort -u \
+    | LC_ALL=C grep -E '((^|/)\.env.*|\.cursor/.*|\.claude/.*|\.aider.*|\.windsurf/.*|\.jules/.*|\.Jules/.*|.*credentials.*\.json|.*secret.*\.json|.*\.pem|.*\.key|.*\.p12|.*\.p8|.*\.keystore|.*\.jks|.*_rsa|.*_ed25519|.*_ecdsa|.*\.sqlite|.*\.db|.*\.log|\.npmrc|\.netrc|.*\.tfstate(\..*)?|(^|/)cdktf\.out(/.*)?|(^|/)\.terraform(/.*)?|(^|/)(pr[_-]body|pr[_-]description|issue[_-]body|commit[_-]msg)[^/]*\.(txt|md)|.*\.(http|rest|patch|diff|local))$' \
+    | LC_ALL=C grep -Ev '(^|/)\.env\.(example|sample|template|dist)$' \
+    | LC_ALL=C sort -u \
     || true)
 
   if [ -n "$FORBIDDEN_FILES" ]; then
