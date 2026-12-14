@@ -33,6 +33,22 @@ const answerOf = (slug: string) => getFaq(slug)?.answerParagraphs.join('');
 
 const { free, pro } = PLAN_LIMITS;
 
+// 文に数値を書かない形も認め、書く場合は backend の値に限る。
+// Pro の値だけか、Pro と Free の値をこの順に並べた形を通す。
+function expectLimitsInText(text: string) {
+  for (const [key, pattern] of [
+    ['submissionsPerMonth', /月(?:あたり|間)?\s*([\d,]+)\s*件/g],
+    ['lineChannels', /(\d+)\s*(?:つの\s*)?(?:LINE\s*)?チャネル/g],
+  ] as const) {
+    const counts = [...text.matchAll(pattern)].map((m) => m[1]);
+    const proValue = formatNumber(pro[key]);
+    expect(
+      [[], [proValue], [proValue, formatNumber(free[key])]],
+      key,
+    ).toContainEqual(counts);
+  }
+}
+
 describe('料金とプラン上限の表示', () => {
   it('PLAN_PRICES が backend と一致する', () => {
     expect(PLAN_PRICES).toEqual(BACKEND_PLAN_PRICES);
@@ -78,24 +94,21 @@ describe('料金とプラン上限の表示', () => {
     );
   });
 
-  // 次の 2 件は、文に数値を書かない形も認め、書く場合は backend の値に限る。
-  it('料金ページの meta description の回答受信数が backend と一致する', () => {
+  it('料金ページの meta description の上限が backend と一致する', () => {
     render(
       <MemoryRouter>
         <Pricing />
       </MemoryRouter>,
     );
 
-    const description = document
-      .querySelector('meta[name="description"]')!
-      .getAttribute('content')!;
-    const counts = [...description.matchAll(/月([\d,]+)件/g)].map((m) => m[1]);
-    expect([[], [formatNumber(pro.submissionsPerMonth)]]).toContainEqual(
-      counts,
+    expectLimitsInText(
+      document
+        .querySelector('meta[name="description"]')!
+        .getAttribute('content')!,
     );
   });
 
-  it('LP の本文のチャネル数が backend と一致する', () => {
+  it('LP の本文の上限が backend と一致する', () => {
     const { container } = render(
       <MemoryRouter>
         <Landing />
@@ -105,12 +118,6 @@ describe('料金とプラン上限の表示', () => {
     // JSON-LD にも同じ回答が入るため、画面の本文だけを読む。
     container.querySelectorAll('script').forEach((script) => script.remove());
 
-    const counts = [
-      ...container.textContent!.matchAll(/(\d+)(?:つの(?:LINE)?)?チャネル/g),
-    ].map((m) => m[1]);
-    expect([
-      [],
-      [String(pro.lineChannels), String(free.lineChannels)],
-    ]).toContainEqual(counts);
+    expectLimitsInText(container.textContent!);
   });
 });
