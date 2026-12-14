@@ -38,7 +38,7 @@ CI の `scripts/check-migration-journal.sh` が次の 3 点を検査する（Iss
 - すべての journal エントリに対応する `*.sql` が存在する
 - `NNNN` 連番が重複していない
 
-並行 PR で `NNNN` が重複した場合は、後からマージする側の `.sql` とスナップショットを削除し、rebase 後に `bun --cwd backend run db:generate` で採番し直す。
+並行 PR で `NNNN` が重複した場合は、後からマージする側の `.sql` とスナップショットを削除し、rebase 後に `bun run --cwd backend db:generate` で採番し直す。
 
 ### 1c. `schema.ts` を変えたらマイグレーションを生成してコミットする
 
@@ -48,7 +48,7 @@ CI の `scripts/check-schema-drift.sh` が `drizzle-kit generate` を実行し�
 - 新しいマイグレーションが生成された（`db/migrations` に差分が出た）
 - 出力に `No schema changes, nothing to migrate` が含まれない
 
-失敗したら `bun --cwd backend run db:generate` を実行し、生成された `.sql`・スナップショット・`_journal.json` をコミットする。
+失敗したら `bun run --cwd backend db:generate` を実行し、生成された `.sql`・スナップショット・`_journal.json` をコミットする。
 列の改名・削除では drizzle-kit が対話で確認を求める。非 TTY の CI では `Interactive prompts require a TTY terminal` を出して何も生成しないので、ローカルのターミナルで実行して対話に答える。
 
 ### 1d. 書き込みを止める DDL・適用に失敗する DDL を Squawk で検出する

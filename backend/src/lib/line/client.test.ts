@@ -32,6 +32,36 @@ describe('replyMessage', () => {
     expect(body.messages).toEqual([{ type: 'text', text: 'hello' }]);
   });
 
+  it('gives up when LINE API does not respond in time', async () => {
+    const timeout = new AbortController();
+    const timeoutSpy = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValue(timeout.signal);
+    // 応答を返さず、signal が中断されたときだけ失敗する fetch
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () =>
+              reject(init.signal?.reason),
+            );
+          }),
+      ),
+    );
+
+    const result = replyMessage({
+      accessToken: 'test-token',
+      replyToken: 'reply-abc',
+      messages: [{ type: 'text', text: 'hello' }],
+    });
+    timeout.abort(new DOMException('timed out', 'TimeoutError'));
+
+    await expect(result).rejects.toThrow('timed out');
+    expect(timeoutSpy).toHaveBeenCalledWith(5_000);
+    timeoutSpy.mockRestore();
+  });
+
   it('throws when LINE API returns a non-2xx response', async () => {
     vi.stubGlobal(
       'fetch',

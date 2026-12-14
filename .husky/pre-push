@@ -60,8 +60,17 @@ do
   # 機密ファイルを見逃す。`git log --name-only` で範囲内の全コミットの変更パスを
   # 個別に列挙し、途中経過のコミットも漏れなく検査する。
   # 判定は .husky/pre-commit・CI と同じ scripts/lib/forbidden-paths.sh で行う。
+  # POSIX sh には pipefail が無く、パイプラインにつなぐと git log の失敗が捨てられて
+  # 「該当なし」になる。出力を先に受けて終了コードを確かめ、失敗したら push を止める。
+  # 後段の gitleaks は範囲が不正でも 0 件として終了コード 0 を返すため、ここで止める。
   # shellcheck disable=SC2086 # RANGE は "<sha> --not --remotes" 等の複数トークンを意図的に含む
-  FORBIDDEN_FILES=$(git log --name-only --pretty=format: --diff-filter=d $RANGE \
+  if ! CHANGED_FILES=$(git log --name-only --pretty=format: --diff-filter=d $RANGE); then
+    echo "🚨 [Security Error] git log failed for range: $RANGE"
+    echo "Push is blocked because the commits to be pushed could not be inspected."
+    echo "If the remote commit is missing locally, run 'git fetch $1 $remote_ref' and push again."
+    exit 1
+  fi
+  FORBIDDEN_FILES=$(printf '%s\n' "$CHANGED_FILES" \
     | sort -u \
     | filter_forbidden_paths)
 
