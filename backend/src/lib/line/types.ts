@@ -61,12 +61,16 @@ export type LineUnsendEvent = {
   unsend: { messageId: string };
 };
 
-export type LineWebhookEvent =
+export type LineWebhookEvent = (
   | LineMessageEvent
   | LineFollowEvent
   | LineUnfollowEvent
   | LinePostbackEvent
-  | LineUnsendEvent;
+  | LineUnsendEvent
+) & {
+  webhookEventId?: string;
+  deliveryContext?: { isRedelivery: boolean };
+};
 
 export type LineWebhookPayload = {
   destination: string;
