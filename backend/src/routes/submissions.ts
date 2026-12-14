@@ -3,6 +3,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import db from '../db.js';
 import { forms, submissions } from '../schema.js';
 import { type FormStep, parseFormSchema } from '../lib/forms/types.js';
+import { isUuid } from '../lib/validation.js';
 
 const app = new Hono();
 
@@ -36,6 +37,8 @@ app.get('/export', async (c) => {
   const tenant = c.get('tenant');
   const formId = c.req.query('formId');
   if (!formId) return c.text('formId query parameter is required', 400);
+  // UUID の形でない formId は、存在しないフォームと同じ 404 にする
+  if (!isUuid(formId)) return c.text('Form not found', 404);
 
   // フォーム取得 (テナントスコープ)
   const [form] = await db
