@@ -4,6 +4,7 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -248,5 +249,34 @@ describe('.husky/pre-push の引用符付きで出力されるパス', () => {
     const result = prePush([[sha, base]], withGitleaks());
     expect(result.stdout).not.toContain('Security Error');
     expect(result.status).toBe(0);
+  });
+});
+
+// 署名の検証結果がファイル一覧の前に出力されると、改行の変換で先頭のパスに連結され、
+// パスの先頭を条件にするパターンが外れる
+describe('.husky/pre-push の log.showSignature の設定', () => {
+  it('署名付きコミットの禁止ファイルも push を止める', () => {
+    const key = join(workDir, 'signing-key');
+    const keygen = spawnSync(
+      'ssh-keygen',
+      ['-q', '-t', 'ed25519', '-N', '', '-f', key],
+      { encoding: 'utf8' },
+    );
+    expect(keygen.status).toBe(0);
+    const allowedSigners = join(workDir, 'allowed-signers');
+    writeFileSync(
+      allowedSigners,
+      `test@example.com ${readFileSync(`${key}.pub`, 'utf8')}`,
+    );
+    const base = commit('README.md');
+    git(['config', 'gpg.format', 'ssh']);
+    git(['config', 'user.signingkey', key]);
+    git(['config', 'gpg.ssh.allowedSignersFile', allowedSigners]);
+    git(['config', 'commit.gpgsign', 'true']);
+    git(['config', 'log.showSignature', 'true']);
+    const sha = commit('.env');
+    const result = prePush([[sha, base]], withGitleaks());
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('\n.env\n');
   });
 });
