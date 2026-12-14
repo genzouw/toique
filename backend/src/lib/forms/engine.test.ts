@@ -287,6 +287,141 @@ describe('forms engine', () => {
     expect(r.replyMessages[0]!.text).toBe('カテゴリを選んでください');
   });
 
+  describe('startSession と既存のセッション', () => {
+    const now = new Date('2026-12-13T00:00:00.000Z');
+    const earlier = new Date('2026-12-12T00:00:00.000Z');
+    const changedMessage =
+      'フォームの内容が変更されたため、入力を中断しました。お手数ですが、もう一度最初からお試しください。';
+
+    async function insertSession(
+      overrides: Partial<typeof lineSessions.$inferInsert> = {},
+    ) {
+      await db.insert(lineSessions).values({
+        lineUserId: lineUserRowId,
+        formId,
+        currentStep: 'brand',
+        answers: { category: 'watch' },
+        status: 'in_progress',
+        startedAt: earlier,
+        updatedAt: earlier,
+        expiresAt: new Date(now.getTime() + 1),
+        ...overrides,
+      });
+    }
+
+    async function start(schema: unknown = sampleSchema) {
+      const [lineUser] = await db
+        .select()
+        .from(lineUsers)
+        .where(eq(lineUsers.id, lineUserRowId));
+      const [form] = await db.select().from(forms).where(eq(forms.id, formId));
+      return startSession(
+        lineUser!,
+        { ...form!, schema: schema as Record<string, unknown> },
+        now,
+      );
+    }
+
+    async function storedSession(targetFormId = formId) {
+      const rows = await db
+        .select()
+        .from(lineSessions)
+        .where(eq(lineSessions.lineUserId, lineUserRowId));
+      return rows.find((r) => r.formId === targetFormId)!;
+    }
+
+    it('入力中のセッションは、ステップと回答を残して現在の質問を送り直す', async () => {
+      await insertSession();
+
+      const outcome = await start();
+
+      expect(outcome).toEqual({
+        replyMessages: [{ type: 'text', text: 'ブランド名を教えてください' }],
+        completed: false,
+      });
+      const session = await storedSession();
+      expect(session.currentStep).toBe('brand');
+      expect(session.answers).toEqual({ category: 'watch' });
+      expect(session.startedAt).toEqual(earlier);
+      expect(session.expiresAt.toISOString()).toBe('2026-12-16T00:00:00.000Z');
+    });
+
+    it('送り直したセッションは、後から更新された別のフォームより優先して返る', async () => {
+      await insertSession();
+      await insertSession({
+        formId: formId2,
+        updatedAt: new Date(earlier.getTime() + 1000),
+      });
+
+      await start();
+
+      const active = await findActiveSession(lineUserRowId, now);
+      expect(active?.form.id).toBe(formId);
+    });
+
+    it.each([
+      ['completed', { status: 'completed' }],
+      ['abandoned', { status: 'abandoned' }],
+      ['expires_at がちょうど現在時刻', { expiresAt: now }],
+    ])('%s のセッションは最初のステップから始め直す', async (_, overrides) => {
+      await insertSession(overrides);
+
+      const outcome = await start();
+
+      expect(outcome.replyMessages[0]!.text).toBe('カテゴリを選んでください');
+      const session = await storedSession();
+      expect(session.status).toBe('in_progress');
+      expect(session.currentStep).toBe('category');
+      expect(session.answers).toEqual({});
+      expect(session.startedAt).not.toEqual(earlier);
+      expect(session.expiresAt.toISOString()).toBe('2026-12-16T00:00:00.000Z');
+    });
+
+    it('startStep が end のフォームは、すぐに完了して回答を登録する', async () => {
+      const outcome = await start({
+        startStep: 'complete',
+        steps: { complete: sampleSchema.steps.complete },
+      });
+
+      expect(outcome.completed).toBe(true);
+      expect((await storedSession()).status).toBe('completed');
+      const subs = await db
+        .select()
+        .from(submissions)
+        .where(eq(submissions.formId, formId));
+      expect(subs).toHaveLength(1);
+    });
+
+    it.each([
+      ['消えて', {}],
+      ['end に変わって', { brand: { type: 'end', thanks: '完了' } }],
+    ])(
+      '残したステップがスキーマから%sいれば、回答を登録せず abandoned にする',
+      async (_, brand) => {
+        await insertSession();
+
+        const outcome = await start({
+          startStep: 'category',
+          steps: {
+            category: sampleSchema.steps.category,
+            complete: sampleSchema.steps.complete,
+            ...brand,
+          },
+        });
+
+        expect(outcome.replyMessages).toEqual([
+          { type: 'text', text: changedMessage },
+        ]);
+        expect((await storedSession()).status).toBe('abandoned');
+        const subs = await db
+          .select()
+          .from(submissions)
+          .where(eq(submissions.formId, formId));
+        expect(subs).toHaveLength(0);
+      },
+    );
+  });
+
   describe('findActiveSession の対象', () => {
     const now = new Date('2026-12-13T00:00:00.000Z');
 
