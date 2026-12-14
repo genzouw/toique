@@ -33,10 +33,12 @@ export default function Channels() {
   }, [refresh]);
 
   const handleDelete = useCallback(
-    async (id: string) => {
-      if (!confirm('削除してよろしいですか？')) return;
+    async (ch: LineChannel) => {
+      // 削除は backend/src/schema.ts の cascade で関連データに及ぶため、消えるものを示して確認する
+      const message = `チャネル「${ch.displayName}」を削除しますか？\nこのチャネルのフォーム・回答・受信メッセージ・LINE ユーザーの情報もまとめて削除され、元に戻せません。`;
+      if (!confirm(message)) return;
       try {
-        await api.deleteChannel(id);
+        await api.deleteChannel(ch.id);
         await refresh();
       } catch (err) {
         setError((err as Error).message);
@@ -211,7 +213,7 @@ const ChannelRow = memo(function ChannelRow({
 }: {
   ch: LineChannel;
   isCopied: boolean;
-  onDelete: (id: string) => void;
+  onDelete: (ch: LineChannel) => void;
   onCopy: (channelId: string, itemId: string) => void;
 }) {
   const webhookUrl = buildWebhookUrl(ch.channelId);
@@ -225,7 +227,7 @@ const ChannelRow = memo(function ChannelRow({
           </div>
         </div>
         <button
-          onClick={() => onDelete(ch.id)}
+          onClick={() => onDelete(ch)}
           className="p-2 text-red-600 hover:bg-red-50 rounded-md shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-1 transition-colors"
           title={`${ch.displayName} を削除`}
           aria-label={`${ch.displayName} を削除`}
