@@ -209,6 +209,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(input),
     }),
+  updateChannelCredentials: (
+    id: string,
+    input: { channelSecret?: string; channelAccessToken?: string },
+  ) =>
+    request<LineChannel>(`/api/v1/line-channels/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
   deleteChannel: (id: string) =>
     request<void>(`/api/v1/line-channels/${id}`, { method: 'DELETE' }),
   listMessages: () => request<InboundMessageListItem[]>('/api/v1/messages'),

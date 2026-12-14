@@ -237,6 +237,7 @@ curl -s http://localhost:3000/api/v1/messages | jq
 | POST   | `/webhooks/line/:channelId` | LINE Webhook (LINEプラットフォームから呼ばれる) |
 | GET    | `/api/v1/line-channels`     | LINE チャネル一覧                               |
 | POST   | `/api/v1/line-channels`     | LINE チャネル登録                               |
+| PATCH  | `/api/v1/line-channels/:id` | LINE チャネルの認証情報を更新                   |
 | DELETE | `/api/v1/line-channels/:id` | LINE チャネル削除                               |
 | GET    | `/api/v1/messages`          | 受信メッセージ一覧 (新しい順、最大100件)        |
 
