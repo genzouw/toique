@@ -135,6 +135,13 @@ describe('.husky/pre-push の git log の失敗', () => {
     });
   }
 
+  it('新規ブランチの push は、範囲を読めて禁止ファイルが無ければ通す', () => {
+    const sha = commit('README.md');
+    const result = prePush([[sha, Z40]], withGitleaks());
+    expect(result.stdout).not.toContain('Security Error');
+    expect(result.status).toBe(0);
+  });
+
   it('2 件目の ref の範囲を読めないときも push を止める', () => {
     const base = commit('README.md');
     const sha = commit('index.ts');
