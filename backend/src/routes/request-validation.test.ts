@@ -118,8 +118,7 @@ describe('リクエストボディの検証', () => {
       '/forms',
       JSON.stringify({
         name: 'n',
-        // z.uuid() は版の桁も確かめるため、FORM_ID のような全 0 の値は通らない
-        lineChannelId: '11111111-1111-4111-8111-111111111111',
+        lineChannelId: FORM_ID,
         schema: danglingNextSchema,
       }),
     );
