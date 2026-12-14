@@ -9,65 +9,8 @@
 #
 # 参考: https://google.github.io/osv-scanner/configuration/
 
-# brace-expansion 2.0.1 (cdktf -> archiver 経由) — GHSA-f886-m6hf-6m8v, GHSA-v6h2-p8h4-qcjw (ReDoS)
-[[PackageOverrides]]
-name = "brace-expansion"
-version = "2.0.1"
-ecosystem = "npm"
-vulnerability.ignore = true
-effectiveUntil = 2027-01-04
-reason = "cdktf 0.21.0 の bundledDependencies で、lockfile の更新や overrides では差し替えられない。上流の terraform-cdk はアーカイブ済みで修正版は出ない。infra は CDKTF の実行にだけ使い、本番ランタイムには含まれない。"
-
-# glob 10.4.5 (cdktf -> archiver -> archiver-utils 経由) — GHSA-5j98-mcp5-4vw2 (ReDoS)
-[[PackageOverrides]]
-name = "glob"
-version = "10.4.5"
-ecosystem = "npm"
-vulnerability.ignore = true
-effectiveUntil = 2027-01-04
-reason = "cdktf 0.21.0 の bundledDependencies で、lockfile の更新や overrides では差し替えられない。上流の terraform-cdk はアーカイブ済みで修正版は出ない。infra は CDKTF の実行にだけ使い、本番ランタイムには含まれない。"
-
-# lodash 4.17.21 (cdktf -> archiver-utils 経由) — GHSA-f23m-r3pf-42rh, GHSA-r5fr-rjxr-66jc, GHSA-xxjr-mmjv-4gpg (Prototype Pollution, Command Injection, ReDoS)
-[[PackageOverrides]]
-name = "lodash"
-version = "4.17.21"
-ecosystem = "npm"
-vulnerability.ignore = true
-effectiveUntil = 2027-01-04
-reason = "cdktf 0.21.0 の bundledDependencies で、lockfile の更新や overrides では差し替えられない。上流の terraform-cdk はアーカイブ済みで修正版は出ない。infra は CDKTF の実行にだけ使い、本番ランタイムには含まれない。"
-
-# minimatch 5.1.6 (cdktf 経由) — GHSA-23c5-xmqv-rm74, GHSA-3ppc-4f35-3m26, GHSA-7r86-cg39-jmmj (ReDoS)
-[[PackageOverrides]]
-name = "minimatch"
-version = "5.1.6"
-ecosystem = "npm"
-vulnerability.ignore = true
-effectiveUntil = 2027-01-04
-reason = "cdktf 0.21.0 の bundledDependencies で、lockfile の更新や overrides では差し替えられない。上流の terraform-cdk はアーカイブ済みで修正版は出ない。infra は CDKTF の実行にだけ使い、本番ランタイムには含まれない。"
-
-# minimatch 9.0.5 (cdktf -> glob 経由) — GHSA-23c5-xmqv-rm74, GHSA-3ppc-4f35-3m26, GHSA-7r86-cg39-jmmj (ReDoS)
-[[PackageOverrides]]
-name = "minimatch"
-version = "9.0.5"
-ecosystem = "npm"
-vulnerability.ignore = true
-effectiveUntil = 2027-01-04
-reason = "cdktf 0.21.0 の bundledDependencies で、lockfile の更新や overrides では差し替えられない。上流の terraform-cdk はアーカイブ済みで修正版は出ない。infra は CDKTF の実行にだけ使い、本番ランタイムには含まれない。"
-
-# cross-spawn 7.0.6 (cdktf に同梱) — GHSA-ghv9-86vm-4v8m (Windows でのバッチファイル起動時の Command Injection)
+# fflate 0.8.2 (cdktn に同梱) — GHSA-px8p-9vwx-vf98 (unzipSync の無限ループ)
 [[IgnoredVulns]]
-id = "GHSA-ghv9-86vm-4v8m"
-effectiveUntil = 2027-01-04
-reason = "cdktf 0.21.0 の bundledDependencies (archiver-utils -> glob -> foreground-child 経由) で、lockfile の更新では差し替えられない。Windows でだけ成立し、infra は Linux / macOS でしか実行しない。上流の terraform-cdk はアーカイブ済みで修正版は出ない。"
-
-# cross-spawn 7.0.6 (cdktf に同梱) — GHSA-m6qr-m48x-3xhh (Windows での Argument Injection)
-[[IgnoredVulns]]
-id = "GHSA-m6qr-m48x-3xhh"
-effectiveUntil = 2027-01-04
-reason = "cdktf 0.21.0 の bundledDependencies (archiver-utils -> glob -> foreground-child 経由) で、lockfile の更新では差し替えられない。Windows でだけ成立し、infra は Linux / macOS でしか実行しない。上流の terraform-cdk はアーカイブ済みで修正版は出ない。"
-
-# cross-spawn 7.0.6 (cdktf に同梱) — GHSA-w3gc-668g-rf8f (Windows での Command Injection)
-[[IgnoredVulns]]
-id = "GHSA-w3gc-668g-rf8f"
-effectiveUntil = 2027-01-04
-reason = "cdktf 0.21.0 の bundledDependencies (archiver-utils -> glob -> foreground-child 経由) で、lockfile の更新では差し替えられない。Windows でだけ成立し、infra は Linux / macOS でしか実行しない。上流の terraform-cdk はアーカイブ済みで修正版は出ない。"
+id = "GHSA-px8p-9vwx-vf98"
+effectiveUntil = 2027-06-30
+reason = "cdktn 0.23.4 の bundledDependencies で、lockfile の更新や overrides では差し替えられない。cdktn が呼ぶのは zipSync だけで unzipSync は通らない。修正版を同梱する cdktn 0.24 以降は @cdktn/provider-google 20 以降 (Google provider 7.x 以上) が必要なため、provider のメジャー更新と一緒に解消する。"

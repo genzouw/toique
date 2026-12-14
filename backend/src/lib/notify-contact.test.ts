@@ -86,6 +86,7 @@ describe('notifyContact', () => {
 
     expect(sendMock).toHaveBeenCalledWith(
       expect.objectContaining({ from: 'legacy@toique.dev' }),
+      expect.anything(),
     );
   });
 
@@ -104,6 +105,7 @@ describe('notifyContact', () => {
         replyTo: 'test@example.com',
         subject: '[Toique お問い合わせ] test-subject',
       }),
+      expect.anything(),
     );
   });
 });
