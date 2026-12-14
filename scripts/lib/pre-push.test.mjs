@@ -60,7 +60,7 @@ function git(args) {
 
 function commit(path) {
   writeFileSync(join(repoDir, path), 'placeholder\n');
-  git(['add', '--', path]);
+  git(['add', '-f', '--', path]);
   git(['commit', '--quiet', '--no-verify', '-m', `add ${path}`]);
   return git(['rev-parse', 'HEAD']);
 }
