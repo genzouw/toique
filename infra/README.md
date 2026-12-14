@@ -1,6 +1,6 @@
 # infra/
 
-CDKTF (TypeScript) で書かれた GCP インフラ定義。
+CDK Terrain (cdktn, TypeScript) で書かれた GCP インフラ定義。CDK Terrain は、アーカイブされた CDKTF のコミュニティ fork です。ラッパー `./bin/cdktf` と設定ファイル `cdktf.json`、出力先 `cdktf.out/` は、CDKTF の名前のままです。
 
 ## 管理対象リソース
 
@@ -16,18 +16,18 @@ CDKTF (TypeScript) で書かれた GCP インフラ定義。
 
 ## 必要な環境変数
 
-`cdktf synth` / `cdktf deploy` を実行する前に export しておく:
+`cdktn synth` / `cdktn deploy` を実行する前に export しておく:
 
 | 環境変数             | 用途                                                                                 | デフォルト           | 必須？                                               |
 | -------------------- | ------------------------------------------------------------------------------------ | -------------------- | ---------------------------------------------------- |
 | `GCP_PROJECT_ID`     | 対象 GCP プロジェクト ID                                                             | `example-project-id` | 任意 (apply 時に必要)                                |
-| `GCP_PROJECT_NUMBER` | WIF principal URL で利用するプロジェクト番号                                         | -                    | **必須** (未設定なら `cdktf synth` がエラーで落ちる) |
+| `GCP_PROJECT_NUMBER` | WIF principal URL で利用するプロジェクト番号                                         | -                    | **必須** (未設定なら `cdktn synth` がエラーで落ちる) |
 | `GCP_REGION`         | Cloud Run / GCS の region                                                            | `asia-northeast1`    | 任意                                                 |
-| `GITHUB_REPOSITORY`  | WIF が認可する `OWNER/REPO`                                                          | -                    | **必須** (未設定なら `cdktf synth` がエラーで落ちる) |
+| `GITHUB_REPOSITORY`  | WIF が認可する `OWNER/REPO`                                                          | -                    | **必須** (未設定なら `cdktn synth` がエラーで落ちる) |
 | `ARTIFACT_REPO`      | Artifact Registry リポジトリ名                                                       | `toique`             | 任意 (既定値以外を使う場合は import 手順でも必須)    |
-| `TF_STATE_BUCKET`    | Terraform state を保管する GCS バケット名 (Backend バケット、CDKTF 管理外で事前作成) | -                    | **必須** (未設定なら `cdktf synth` がエラーで落ちる) |
+| `TF_STATE_BUCKET`    | Terraform state を保管する GCS バケット名 (Backend バケット、CDKTF 管理外で事前作成) | -                    | **必須** (未設定なら `cdktn synth` がエラーで落ちる) |
 
-未設定の必須環境変数がある場合は `cdktf synth` が fail-fast でエラーになる。
+未設定の必須環境変数がある場合は `cdktn synth` が fail-fast でエラーになる。
 任意項目のみ未設定なら synth は可能だが、実行時に必要な値が不足すると apply 時に GCP 側でエラーになる。
 
 ## 通常運用
@@ -87,7 +87,11 @@ gcloud storage buckets update gs://$TF_STATE_BUCKET \
 
 ## 既存リソースの取り込み（初回のみ）
 
-WIF Pool / Provider / `github-deployer` SA は元々 gcloud で手動構築されていた。これらを CDKTF 管理下に取り込むには `cdktf import` を 1 回実行する必要がある。**未 import の状態で `cdktf deploy` すると「既存リソースが存在する」というエラーで失敗する。**
+WIF Pool / Provider / `github-deployer` SA は元々 gcloud で手動構築されていた。これらを CDKTN 管理下に取り込むには、`terraform import` を 1 回実行する必要がある。**未 import の状態で `./bin/cdktf deploy` すると「既存リソースが存在する」というエラーで失敗する。**
+
+`cdktn-cli`（`cdktf-cli` も同様）に `import` サブコマンドは無いため、`./bin/cdktf` は import を扱わない。`./bin/cdktf synth` で生成した Terraform JSON のディレクトリで、`terraform` を直接実行する。
+
+> **未検証**: 以下の手順は `cdktn-cli` のコマンド一覧とリソースの論理 ID（`infra/main.ts` の construct ID）から組み立てたもので、実機では未実行。初回の実行時はアドレスと ID を `terraform plan` で確かめる。
 
 ### import 手順
 
@@ -96,83 +100,79 @@ cd infra
 
 # 環境変数を export 済みの前提
 
+# 0. Terraform JSON を生成して、そのディレクトリで terraform を初期化する
+#    （スタック名は infra/main.ts の `new MyStack(app, 'toique-infra')`）
+./bin/cdktf synth
+cd cdktf.out/stacks/toique-infra
+terraform init
+
+# 以降の `terraform import <リソースアドレス> <ID>` の左辺は、cdk.tf.json の論理 ID
+# （infra/main.ts の construct ID と同じ）で指定する。
+#
+# IAM member（4・5・6・7・8-iam）は、指定した member の binding が実在する場合だけ import する。
+# 実在しない binding を import すると `Cannot find binding` で失敗する。
+# 実在しないものは import を省き、`./bin/cdktf deploy` で新規に追加する。
+
 # 1. WIF Pool
-bunx cdktf import \
-  --resource-type google_iam_workload_identity_pool \
-  --resource-id projects/$GCP_PROJECT_ID/locations/global/workloadIdentityPools/github-pool \
-  --resource-name github-pool
+terraform import google_iam_workload_identity_pool.github-pool \
+  projects/$GCP_PROJECT_ID/locations/global/workloadIdentityPools/github-pool
 
 # 2. WIF Provider
-bunx cdktf import \
-  --resource-type google_iam_workload_identity_pool_provider \
-  --resource-id projects/$GCP_PROJECT_ID/locations/global/workloadIdentityPools/github-pool/providers/github-provider \
-  --resource-name github-provider
+terraform import google_iam_workload_identity_pool_provider.github-provider \
+  projects/$GCP_PROJECT_ID/locations/global/workloadIdentityPools/github-pool/providers/github-provider
 
 # 3. github-deployer SA
-bunx cdktf import \
-  --resource-type google_service_account \
-  --resource-id projects/$GCP_PROJECT_ID/serviceAccounts/github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com \
-  --resource-name github-deployer-sa
+terraform import google_service_account.github-deployer-sa \
+  projects/$GCP_PROJECT_ID/serviceAccounts/github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com
 
-# 4. SA への各 role (4 件)
-for role in run-admin artifactregistry-writer secretmanager-secretAccessor iam-serviceAccountUser; do
+# 4. SA への各 role (3 件)
+for role in run-admin artifactregistry-writer secretmanager-secretAccessor; do
   case "$role" in
     run-admin) ROLE='roles/run.admin' ;;
     artifactregistry-writer) ROLE='roles/artifactregistry.writer' ;;
     secretmanager-secretAccessor) ROLE='roles/secretmanager.secretAccessor' ;;
-    iam-serviceAccountUser) ROLE='roles/iam.serviceAccountUser' ;;
   esac
-  bunx cdktf import \
-    --resource-type google_project_iam_member \
-    --resource-id "$GCP_PROJECT_ID $ROLE serviceAccount:github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com" \
-    --resource-name "github-deployer-$role"
+  terraform import "google_project_iam_member.github-deployer-$role" \
+    "$GCP_PROJECT_ID $ROLE serviceAccount:github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com"
 done
 
 # 5. runtime SA への SA User binding (Compute default SA)
-bunx cdktf import \
-  --resource-type google_service_account_iam_member \
-  --resource-id "projects/$GCP_PROJECT_ID/serviceAccounts/$GCP_PROJECT_NUMBER-compute@developer.gserviceaccount.com roles/iam.serviceAccountUser serviceAccount:github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com" \
-  --resource-name github-deployer-compute-sa-user
+terraform import google_service_account_iam_member.github-deployer-compute-sa-user \
+  "projects/$GCP_PROJECT_ID/serviceAccounts/$GCP_PROJECT_NUMBER-compute@developer.gserviceaccount.com roles/iam.serviceAccountUser serviceAccount:github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com"
 
 # 6. runtime SA への SA User binding (backup-job)
-bunx cdktf import \
-  --resource-type google_service_account_iam_member \
-  --resource-id "projects/$GCP_PROJECT_ID/serviceAccounts/backup-job@$GCP_PROJECT_ID.iam.gserviceaccount.com roles/iam.serviceAccountUser serviceAccount:github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com" \
-  --resource-name github-deployer-backup-sa-user
+terraform import google_service_account_iam_member.github-deployer-backup-sa-user \
+  "projects/$GCP_PROJECT_ID/serviceAccounts/backup-job@$GCP_PROJECT_ID.iam.gserviceaccount.com roles/iam.serviceAccountUser serviceAccount:github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com"
 
 # 7. WIF → SA binding (principal:// で main branch subject に限定)
-bunx cdktf import \
-  --resource-type google_service_account_iam_member \
-  --resource-id "projects/$GCP_PROJECT_ID/serviceAccounts/github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com roles/iam.workloadIdentityUser principal://iam.googleapis.com/projects/$GCP_PROJECT_NUMBER/locations/global/workloadIdentityPools/github-pool/subject/repo:$GITHUB_REPOSITORY:ref:refs/heads/main" \
-  --resource-name github-deployer-wif-binding
+#    既存が広い principalSet:// の binding だけの場合は、この import を省く（deploy で追加される）
+terraform import google_service_account_iam_member.github-deployer-wif-binding \
+  "projects/$GCP_PROJECT_ID/serviceAccounts/github-deployer@$GCP_PROJECT_ID.iam.gserviceaccount.com roles/iam.workloadIdentityUser principal://iam.googleapis.com/projects/$GCP_PROJECT_NUMBER/locations/global/workloadIdentityPools/github-pool/subject/repo:$GITHUB_REPOSITORY:ref:refs/heads/main"
 
 # 8. Secret Manager シークレット本体 (1件)
 #    アプリ用 DATABASE_URL とは別の direct connection 用接続文字列。
 #    値の作成手順は docs/backup.md を参照。
-bunx cdktf import \
-  --resource-type google_secret_manager_secret \
-  --resource-id "projects/$GCP_PROJECT_ID/secrets/BACKUP_DATABASE_URL" \
-  --resource-name "backup-secret-BACKUP_DATABASE_URL"
+terraform import "google_secret_manager_secret.backup-secret-BACKUP_DATABASE_URL" \
+  "projects/$GCP_PROJECT_ID/secrets/BACKUP_DATABASE_URL"
 
 # 8-iam. backup-job SA が BACKUP_DATABASE_URL を読めるようにする IAM binding
-bunx cdktf import \
-  --resource-type google_secret_manager_secret_iam_member \
-  --resource-id "projects/$GCP_PROJECT_ID/secrets/BACKUP_DATABASE_URL roles/secretmanager.secretAccessor serviceAccount:backup-job@$GCP_PROJECT_ID.iam.gserviceaccount.com" \
-  --resource-name "backup-sa-secret-BACKUP_DATABASE_URL"
+terraform import "google_secret_manager_secret_iam_member.backup-sa-secret-BACKUP_DATABASE_URL" \
+  "projects/$GCP_PROJECT_ID/secrets/BACKUP_DATABASE_URL roles/secretmanager.secretAccessor serviceAccount:backup-job@$GCP_PROJECT_ID.iam.gserviceaccount.com"
 
 # 9. Artifact Registry リポジトリ
-bunx cdktf import \
-  --resource-type google_artifact_registry_repository \
-  --resource-id "projects/$GCP_PROJECT_ID/locations/$GCP_REGION/repositories/${ARTIFACT_REPO:-toique}" \
-  --resource-name "artifact-repo"
+terraform import google_artifact_registry_repository.artifact-repo \
+  "projects/$GCP_PROJECT_ID/locations/$GCP_REGION/repositories/${ARTIFACT_REPO:-toique}"
+
+cd ../../..
 ```
 
-import 後に `./bin/cdktf diff` を実行し、差分が以下の意図したものだけであることを確認してから `cdktf deploy` する:
+import 後に `./bin/cdktf diff` を実行し、差分が以下の意図したものだけであることを確認してから `./bin/cdktf deploy` する:
 
 - `attribute_condition` の変更（広い → 厳格）
+- import を省いた IAM member の追加（厳格な `principal://` binding など、実在しなかったもの）
 - 既存の `principalSet://...attribute.repository_owner/...` 等の広い binding がある場合、それは Terraform 管理外なので diff には現れない（後述「広い binding の手動確認・削除」で対処）
 
-### `cdktf deploy` 適用時の挙動と既存 Workflow への影響
+### `./bin/cdktf deploy` 適用時の挙動と既存 Workflow への影響
 
 GCP の WIF `attribute_condition` は **Google STS の token 交換時点** で評価されるため、apply の影響は以下のように分かれる:
 
@@ -207,7 +207,7 @@ gcloud iam service-accounts remove-iam-policy-binding \
 
 ### backup-sa の旧 Project-wide `roles/run.developer` 削除
 
-`infra/main.ts` の H-4 対応で、`backup-sa` (`backup-job@<PROJECT_ID>.iam.gserviceaccount.com`) の Cloud Run 実行権限を Project 全体の `roles/run.developer` から **`db-backup` Job リソース限定** の `roles/run.invoker` に縮小した。`cdktf deploy` は新しい Job 単位 binding を **追加** するが、既存の Project IAM 上の `roles/run.developer` は加算性のため自動削除されない。apply 後に必ず手動で削除すること:
+`infra/main.ts` の H-4 対応で、`backup-sa` (`backup-job@<PROJECT_ID>.iam.gserviceaccount.com`) の Cloud Run 実行権限を Project 全体の `roles/run.developer` から **`db-backup` Job リソース限定** の `roles/run.invoker` に縮小した。`./bin/cdktf deploy` は新しい Job 単位 binding を **追加** するが、既存の Project IAM 上の `roles/run.developer` は加算性のため自動削除されない。apply 後に必ず手動で削除すること:
 
 ```bash
 # 既存の Project IAM binding を確認
@@ -229,7 +229,7 @@ gcloud run jobs get-iam-policy db-backup \
 
 ### Artifact Registry クリーンアップポリシー初回適用時の注意
 
-`infra/main.ts` で定義している `cleanupPolicies` は、`cleanupPolicyDryRun` を指定していないため、条件にマッチしたバージョンを実際に削除する。削除するのは Artifact Registry が定期的に実行するバックグラウンドジョブで、`cdktf deploy` の適用と同時ではない。公式ドキュメントでは、変更は約 1 日以内に反映される（[Cleanup policy](https://cloud.google.com/artifact-registry/docs/repositories/cleanup-policy)）。本リポジトリでは以下の 3 ルールを設定している:
+`infra/main.ts` で定義している `cleanupPolicies` は、`cleanupPolicyDryRun` を指定していないため、条件にマッチしたバージョンを実際に削除する。削除するのは Artifact Registry が定期的に実行するバックグラウンドジョブで、`./bin/cdktf deploy` の適用と同時ではない。公式ドキュメントでは、変更は約 1 日以内に反映される（[Cleanup policy](https://cloud.google.com/artifact-registry/docs/repositories/cleanup-policy)）。本リポジトリでは以下の 3 ルールを設定している:
 
 - `keep-latest-3` (KEEP): イメージ（`backend` / `backup`）ごとに最新 3 件は何があっても保持
 - `delete-untagged` (DELETE): タグなしイメージを 1 日後に削除
@@ -257,7 +257,7 @@ CI の完了で新しく始まる Deploy は、CI を通った main の最新コ
 4. 戻り先のコードが現在の DB スキーマで動くことを確認して、コミットする。
 5. PR を作成して main へマージする。
 
-**初回 `cdktf deploy` の挙動**:
+**初回 `./bin/cdktf deploy` の挙動**:
 
 既存環境で 7 日以上前のタグ付きイメージが残っている場合、初回 apply の後、約 1 日以内にそれらが（最新 3 件を除き）すべて削除される。ロールバック先として古いタグを参照していた場合は事前に対象を確認しておくこと。
 

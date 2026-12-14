@@ -46,6 +46,8 @@ jobs:
           filters: |
             frontend:
               - 'frontend/**'
+              # frontend のテストが料金と上限の表示の突き合わせに読む。
+              - 'backend/src/lib/plan-config.ts'
               - '.prettierrc'
               - '.github/workflows/ci.yml'
             backend:
