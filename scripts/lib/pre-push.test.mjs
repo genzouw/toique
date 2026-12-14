@@ -243,13 +243,16 @@ describe('.husky/pre-push の引用符付きで出力されるパス', () => {
     expect(result.stdout).toContain('\npr_body.md\n');
   });
 
-  it('非 ASCII のディレクトリの .env.example は push を通す', () => {
-    const base = commit('README.md');
-    const sha = commit('設定/.env.example');
-    const result = prePush([[sha, base]], withGitleaks());
-    expect(result.stdout).not.toContain('Security Error');
-    expect(result.status).toBe(0);
-  });
+  // pre-commit と CI が許可する名前。片方だけで止まると、コミットできたものを push できない
+  for (const path of ['設定/.env.example', '設定/.secretlintrc.json']) {
+    it(`非 ASCII のディレクトリの ${path.split('/')[1]} は push を通す`, () => {
+      const base = commit('README.md');
+      const sha = commit(path);
+      const result = prePush([[sha, base]], withGitleaks());
+      expect(result.stdout).not.toContain('Security Error');
+      expect(result.status).toBe(0);
+    });
+  }
 });
 
 // 署名の検証結果がファイル一覧の前に出力されると、改行の変換で先頭のパスに連結され、
