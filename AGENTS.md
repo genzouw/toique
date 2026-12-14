@@ -157,7 +157,7 @@ Issue では「なぜ既存の無料サービスでは目的を達成できな�
 - **AI トレンド調査のワークフローは撤去済み**: 生成 AI の話題を Web 検索して Issue にコメントする `scheduled-ai-trends.yml` / `ai-research.yml` は、2026-11 に撤去しました。本リポジトリで行う作業ではないうえ、検索に使っていた `ddgs` (DuckDuckGo) は結果が安定せず (ローカルでも `backend=auto` で 24 回中 11 回の成功にとどまる)、CI では導入から一度も成功していませんでした ([#1044](https://github.com/genzouw/toique/issues/1044))。同種のワークフローを再導入しないでください。
 - **セキュリティスキャンは追加不要**: gitleaks / TruffleHog / secretlint / detect-secrets / CodeQL / Trivy / OSV-Scanner / zizmor / Scorecard / SBOM が既に稼働しています。GitGuardian / Snyk 等の追加 SaaS は不要です。
 - **Lint も追加不要**: actionlint / markdownlint-cli2 / lychee (リンク切れ検出) / hadolint / ShellCheck / typos / knip / commitlint / Squawk (マイグレーション SQL) が既に稼働しています。
-- **ローカル検証**: `bun --cwd backend run lint` / `bun --cwd frontend run lint` / 各 `typecheck` / `bun run test` が通ることを確認してください。
+- **ローカル検証**: `bun run --cwd backend lint` / `bun run --cwd frontend lint` / 各 `typecheck` / `bun run test` が通ることを確認してください。
 - **トピックブランチ必須**: `main` への直接コミットは行わず、必ずトピックブランチを切って PR を作成してください。
 - **Jules のスケジュール実行ペルソナ (Palette / Bolt / Sentinel)**: プロンプトは Jules の Web UI 側にあり、リポジトリからは変更できません。ペルソナを追加・変更するときは、プロンプトに「PR タイトルは Conventional Commits に従う」ことを明記し、あわせて `scripts/normalize-pr-title.mjs` の `PERSONA_TYPES` に「ペルソナ名 → type」の対応を追記してください。
 
