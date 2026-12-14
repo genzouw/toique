@@ -5,7 +5,7 @@ import db from '../db.js';
 import { forms, lineChannels } from '../schema.js';
 import { checkQuota } from '../lib/quota.js';
 import { FormSchemaInput } from '../lib/forms/types.js';
-import { jsonBody } from '../lib/validation.js';
+import { idParam, jsonBody, uuidSchema } from '../lib/validation.js';
 
 // 名前・キーワードの長さの上限は、本番の既存データの最大長を確かめてから別途決める（Issue #1124）
 // name は検証だけにして、保存値は変換しない（従来どおり前後の空白を保つ）
@@ -13,7 +13,7 @@ const FORM_STATUSES = ['draft', 'published', 'archived'] as const;
 
 const formCreateBody = z.object({
   name: z.string().refine((s) => s.trim().length > 0),
-  lineChannelId: z.uuid(),
+  lineChannelId: uuidSchema,
   status: z.enum(FORM_STATUSES).optional(),
   triggerKeyword: z.string().nullable().optional(),
   // 中身は従来どおり validateSchema で検証する
@@ -77,7 +77,7 @@ app.get('/', async (c) => {
   return c.json(rows);
 });
 
-app.get('/:id', async (c) => {
+app.get('/:id', idParam, async (c) => {
   const tenant = c.get('tenant');
   const id = c.req.param('id');
   const [row] = await db
@@ -133,7 +133,7 @@ app.post('/', jsonBody(formCreateBody), async (c) => {
   return c.json(created, 201);
 });
 
-app.patch('/:id', jsonBody(formPatchBody), async (c) => {
+app.patch('/:id', idParam, jsonBody(formPatchBody), async (c) => {
   const tenant = c.get('tenant');
   const id = c.req.param('id');
   const body = c.req.valid('json');
@@ -159,7 +159,7 @@ app.patch('/:id', jsonBody(formPatchBody), async (c) => {
   return c.json(updated);
 });
 
-app.delete('/:id', async (c) => {
+app.delete('/:id', idParam, async (c) => {
   const tenant = c.get('tenant');
   const id = c.req.param('id');
   await db
