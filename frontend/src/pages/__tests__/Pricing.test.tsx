@@ -35,19 +35,19 @@ const answerOf = (slug: string) => getFaq(slug)?.answerParagraphs.join('');
 const { free, pro } = PLAN_LIMITS;
 
 // 文に数値を書かない形も認め、書く場合は backend の値に限る。
-// Pro の値だけか、Pro と Free の値をこの順に並べた形を通す。
-function expectLimitsInText(text: string) {
-  for (const [key, pattern] of [
-    ['submissionsPerMonth', /月(?:あたり|間)?\s*([\d,]+)\s*件/g],
-    ['lineChannels', /(\d+)\s*(?:つの\s*)?(?:LINE\s*)?チャネル/g],
-  ] as const) {
-    const counts = [...text.matchAll(pattern)].map((m) => m[1]);
+// Pro の値だけか、Pro と Free の値をこの順に並べた形を通し、外れた項目を返す。
+function findLimitMismatches(text: string) {
+  return (
+    [
+      ['submissionsPerMonth', /月(?:あたり|間)?\s*([\d,]+)\s*件/g],
+      ['lineChannels', /(\d+)\s*(?:つの\s*)?(?:LINE\s*)?チャネル/g],
+    ] as const
+  ).flatMap(([key, pattern]) => {
+    const counts = [...text.matchAll(pattern)].map((m) => m[1]).join(' / ');
     const proValue = formatNumber(pro[key]);
-    expect(
-      [[], [proValue], [proValue, formatNumber(free[key])]],
-      key,
-    ).toContainEqual(counts);
-  }
+    const allowed = ['', proValue, `${proValue} / ${formatNumber(free[key])}`];
+    return allowed.includes(counts) ? [] : [`${key}: ${counts}`];
+  });
 }
 
 describe('料金とプラン上限の表示', () => {
@@ -102,11 +102,10 @@ describe('料金とプラン上限の表示', () => {
       </MemoryRouter>,
     );
 
-    expectLimitsInText(
-      document
-        .querySelector('meta[name="description"]')!
-        .getAttribute('content')!,
-    );
+    const description = document
+      .querySelector('meta[name="description"]')!
+      .getAttribute('content')!;
+    expect(findLimitMismatches(description)).toEqual([]);
   });
 
   it('LP の本文の上限が backend と一致する', () => {
@@ -119,6 +118,6 @@ describe('料金とプラン上限の表示', () => {
     // JSON-LD にも同じ回答が入るため、画面の本文だけを読む。
     container.querySelectorAll('script').forEach((script) => script.remove());
 
-    expectLimitsInText(container.textContent!);
+    expect(findLimitMismatches(container.textContent!)).toEqual([]);
   });
 });
