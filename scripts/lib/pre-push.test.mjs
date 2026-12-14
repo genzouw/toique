@@ -123,7 +123,7 @@ describe('.husky/pre-push の git log の失敗', () => {
       expect(result.stdout).toContain(
         `git log failed for range: ${MISSING_SHA}..${sha}`,
       );
-      expect(result.stdout).toContain('git fetch');
+      expect(result.stdout).toContain('git fetch origin refs/heads/main');
     });
 
     it(`${label}、範囲を読めて禁止ファイルが無ければ push を通す`, () => {

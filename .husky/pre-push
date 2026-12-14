@@ -62,7 +62,7 @@ do
   if ! CHANGED_FILES=$(git log --name-only --pretty=format: --diff-filter=d $RANGE); then
     echo "🚨 [Security Error] git log failed for range: $RANGE"
     echo "Push is blocked because the commits to be pushed could not be inspected."
-    echo "If the remote commit is missing locally, run 'git fetch <remote>' and push again."
+    echo "If the remote commit is missing locally, run 'git fetch $1 $remote_ref' and push again."
     exit 1
   fi
   FORBIDDEN_FILES=$(printf '%s\n' "$CHANGED_FILES" \
