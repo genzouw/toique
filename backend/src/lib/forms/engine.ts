@@ -90,10 +90,11 @@ export async function startSession(
 
   const step = getStep(schema, session.currentStep);
   if (step?.type === 'end' && session.currentStep === schema.startStep) {
-    // startStep が end のケースは異例だが、完了として扱う
+    // startStep が end のケースは異例だが、完了として扱う。残した行のステップが startStep で、
+    // スキーマの差し替えで end になった場合もここに入り、残した回答は使わず空の回答で登録する
     return finalize(lineUser, form, {}, step);
   }
-  // 残したステップが、スキーマの差し替えで消えた・end になった
+  // 残したステップが、スキーマの差し替えで消えた・end になった（startStep が end になった場合は上で完了にする）
   if (!step || step.type === 'end') {
     return abandonForChangedForm(session);
   }
