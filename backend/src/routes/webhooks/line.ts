@@ -22,6 +22,22 @@ async function processEvents(
   events: LineWebhookPayload['events'],
 ): Promise<void> {
   for (const event of events) {
+    // 再送は処理しない。元の配信がまだ処理中か処理済みでも見分けられず、回答が二重に進むため。
+    // その代わり、元の配信が処理の前に失敗したイベントは、再送されても取り戻せない。
+    // webhookEventId で重複を判定できるようになったら (#1219)、この分岐を見直す。
+    if (event.deliveryContext?.isRedelivery === true) {
+      // このイベントの記録はこのログだけなので、1 行で出す。オブジェクトのまま渡すと複数行になり、
+      // Cloud Logging でメッセージ名と webhookEventId が別のエントリに分かれる。
+      logger.warn(
+        '[line-webhook] skipped redelivered event',
+        JSON.stringify({
+          channelId: channel.id,
+          webhookEventId: event.webhookEventId,
+          type: event.type,
+        }),
+      );
+      continue;
+    }
     try {
       await handleLineEvent(channel, event);
     } catch (err) {
@@ -52,12 +68,12 @@ app.post('/:channelId', lineSignature, async (c) => {
   }
   const payload = result.data as LineWebhookPayload;
 
-  // 3秒ルール対策: 即座に200返却し、処理は非同期化。
-  // イベントごとの失敗は processEvents 内で捕捉してログに残すため、完了は待たない。
-  // 意図した投げっぱなしであることを void で明示する（no-misused-promises / no-floating-promises）。
-  queueMicrotask(() => {
-    void processEvents(channel, payload.events);
-  });
+  // Cloud Run のリクエストベースの課金では、CPU はリクエストの処理中にしか割り当てられない。
+  // 応答の後に回した DB への保存と LINE への返信は止まるか失われるため、応答の前に処理を終える。
+  // イベントごとの失敗は processEvents 内で捕捉してログに残し、200 を返す。
+  // LINE は 2 秒以内の応答を求める。超えると 200 を返しても失敗扱いになり、
+  // 再送を有効にしたチャネルには同じイベントが再び届きうる。再送分は processEvents で読み飛ばす。
+  await processEvents(channel, payload.events);
 
   return c.json({ ok: true });
 });
