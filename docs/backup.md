@@ -34,7 +34,7 @@ Cloud Scheduler (0 3 * * *) → Cloud Run Jobs → pg_dump → GCS バケット
 cd infra
 npm install
 gcloud auth application-default login
-cdktf deploy
+./bin/cdktf deploy
 ```
 
 ## Secret Manager に必要なシークレット

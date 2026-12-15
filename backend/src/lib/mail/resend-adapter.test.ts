@@ -36,6 +36,7 @@ describe('ResendAdapter', () => {
         subject: 'hello',
         text: 'body',
       }),
+      { signal: expect.any(AbortSignal) },
     );
   });
 
@@ -54,6 +55,7 @@ describe('ResendAdapter', () => {
 
     expect(sendMock).toHaveBeenCalledWith(
       expect.objectContaining({ from: 'override@toique.dev' }),
+      expect.anything(),
     );
   });
 

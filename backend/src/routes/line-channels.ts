@@ -4,7 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import db from '../db.js';
 import { lineChannels } from '../schema.js';
 import { checkQuota } from '../lib/quota.js';
-import { jsonBody } from '../lib/validation.js';
+import { idParam, jsonBody } from '../lib/validation.js';
 
 // channelSecret・channelAccessToken は長さを LINE 側が決めるため上限を付けない
 const lineChannelCreateBody = z.object({
@@ -13,6 +13,21 @@ const lineChannelCreateBody = z.object({
   channelAccessToken: z.string().min(1),
   displayName: z.string().min(1),
 });
+
+// 再発行した認証情報の差し替え用。省略した項目は変更しない。
+// channelId は Webhook URL の一部なので変更させない。
+const lineChannelCredentialsBody = z
+  .object({
+    channelSecret: z.string().min(1).optional(),
+    channelAccessToken: z.string().min(1).optional(),
+  })
+  .refine(
+    (v) => v.channelSecret !== undefined || v.channelAccessToken !== undefined,
+    {
+      path: ['body'],
+      message: 'channelSecret か channelAccessToken のどちらかが必要です',
+    },
+  );
 
 const app = new Hono();
 
@@ -48,6 +63,8 @@ app.post('/', jsonBody(lineChannelCreateBody), async (c) => {
     );
   }
 
+  // channel_id はテナントをまたいで UNIQUE（schema.ts）。登録済みなら行を作らず、0 行が返る。
+  // 対象を channel_id に限るため、それ以外の制約違反は従来どおり例外になる。
   const [created] = await db
     .insert(lineChannels)
     .values({
@@ -57,13 +74,35 @@ app.post('/', jsonBody(lineChannelCreateBody), async (c) => {
       channelAccessToken: body.channelAccessToken,
       displayName: body.displayName,
     })
+    .onConflictDoNothing({ target: lineChannels.channelId })
     .returning(safeChannelColumns);
-  if (!created) throw new Error('LINE channel insert returned no row');
+  if (!created) {
+    // 自分のテナントで登録済みか、他のテナントで登録済みかは区別して返さない
+    return c.json({ error: 'この LINE チャネルはすでに登録されています' }, 409);
+  }
 
   return c.json(created, 201);
 });
 
-app.delete('/:id', async (c) => {
+app.patch('/:id', idParam, jsonBody(lineChannelCredentialsBody), async (c) => {
+  const tenant = c.get('tenant');
+  const id = c.req.param('id');
+  const body = c.req.valid('json');
+
+  const [updated] = await db
+    .update(lineChannels)
+    .set({
+      channelSecret: body.channelSecret,
+      channelAccessToken: body.channelAccessToken,
+    })
+    .where(and(eq(lineChannels.id, id), eq(lineChannels.tenantId, tenant.id)))
+    .returning(safeChannelColumns);
+  if (!updated) return c.notFound();
+
+  return c.json(updated);
+});
+
+app.delete('/:id', idParam, async (c) => {
   const tenant = c.get('tenant');
   const id = c.req.param('id');
   await db

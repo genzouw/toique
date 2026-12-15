@@ -1,6 +1,40 @@
 import { API_BASE_URL } from './api-base-url';
 import { getAdminAuth } from './admin-auth';
 
+/**
+ * API が 2xx 以外を返したときの例外。message は従来どおり `API error: <status> <本文>` とし、
+ * 呼び出し側がステータスで分岐できるよう status を持たせる。
+ * serverError は、本文が `{ "error": "..." }` の JSON のときの error の値（利用者に見せる文言）。
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly serverError: string | undefined;
+
+  constructor(status: number, body: string) {
+    super(`API error: ${status} ${body}`);
+    this.name = 'ApiError';
+    this.status = status;
+    this.serverError = parseServerError(body);
+  }
+}
+
+function parseServerError(body: string): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      'error' in parsed &&
+      typeof parsed.error === 'string'
+    ) {
+      return parsed.error;
+    }
+  } catch {
+    // text の応答（400 の検証エラーなど）は JSON ではない
+  }
+  return undefined;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -21,7 +55,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`API error: ${res.status} ${text}`);
+    throw new ApiError(res.status, text);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -45,6 +79,7 @@ export type InboundMessage = {
   text: string | null;
   rawEvent?: Record<string, unknown>; // Optional in list endpoints
   receivedAt: string;
+  unsentAt: string | null;
 };
 
 export type InboundMessageListItem = Omit<InboundMessage, 'rawEvent'>;
@@ -172,6 +207,14 @@ export const api = {
   }) =>
     request<LineChannel>('/api/v1/line-channels', {
       method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  updateChannelCredentials: (
+    id: string,
+    input: { channelSecret?: string; channelAccessToken?: string },
+  ) =>
+    request<LineChannel>(`/api/v1/line-channels/${id}`, {
+      method: 'PATCH',
       body: JSON.stringify(input),
     }),
   deleteChannel: (id: string) =>

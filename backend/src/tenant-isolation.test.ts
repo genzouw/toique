@@ -228,6 +228,17 @@ const TENANT_CASES: Record<string, () => Promise<void>> = {
       .where(eq(forms.id, b.formId));
     expect(rows).toHaveLength(1);
   },
+  'PATCH /api/v1/line-channels/:id': async () => {
+    const res = await send('PATCH', `/api/v1/line-channels/${b.channelId}`, {
+      channelAccessToken: 'x',
+    });
+    expect(res.status).toBe(404);
+    const [row] = await db
+      .select({ token: lineChannels.channelAccessToken })
+      .from(lineChannels)
+      .where(eq(lineChannels.id, b.channelId));
+    expect(row).toEqual({ token: 't' });
+  },
   'DELETE /api/v1/line-channels/:id': async () => {
     const res = await send('DELETE', `/api/v1/line-channels/${b.channelId}`);
     expect(res.status).toBe(204);

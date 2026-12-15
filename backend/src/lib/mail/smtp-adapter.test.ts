@@ -35,6 +35,23 @@ describe('SmtpAdapter', () => {
     );
   });
 
+  it('gives up on an unresponsive server after 5 seconds per stage', () => {
+    new SmtpAdapter({
+      host: 'mailpit',
+      port: 1025,
+      defaultFrom: 'noreply@toique.dev',
+    });
+
+    expect(createTransportMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dnsTimeout: 5_000,
+        connectionTimeout: 5_000,
+        greetingTimeout: 5_000,
+        socketTimeout: 5_000,
+      }),
+    );
+  });
+
   it('passes auth when user/pass are provided', () => {
     new SmtpAdapter({
       host: 'smtp.example.com',

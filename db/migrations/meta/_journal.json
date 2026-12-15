@@ -64,6 +64,13 @@
       "when": 1782426739497,
       "tag": "0008_high_madame_masque",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797129615106,
+      "tag": "0009_special_mentallo",
+      "breakpoints": true
     }
   ]
 }
