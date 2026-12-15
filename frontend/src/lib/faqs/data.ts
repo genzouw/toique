@@ -42,12 +42,12 @@ const articles: FaqArticle[] = [
     category: 'data',
     question: '問い合わせに対して LINE で返信できますか？',
     answerParagraphs: [
-      '管理画面から個別のユーザーに LINE メッセージを送信する機能は現在開発中です。現時点では、LINE 公式アカウントの管理画面（LINE Official Account Manager）から個別チャットで返信していただく運用をお願いしています。',
+      '管理画面から個別のユーザーに LINE メッセージを送信する機能は現在開発中です。現時点では、LINE 公式アカウントの管理画面（LINE Official Account Manager）から個別チャットで返信していただく運用をお願いしています。チャットを使うには、事前に応答設定でオンにしてください。',
       'Toique はフォーム受信後の自動応答メッセージ（「ありがとうございました」等の完了メッセージ）には既に対応しています。',
       '双方向のチャット機能は今後のロードマップに含まれています。',
     ],
     relatedSlugs: ['data-notifications', 'data-where-to-check'],
-    updatedAt: '2026-04-23',
+    updatedAt: '2026-12-15',
   },
   {
     slug: 'data-notifications',
