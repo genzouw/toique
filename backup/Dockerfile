@@ -7,7 +7,7 @@ ENV TZ=Asia/Tokyo
 
 WORKDIR /app
 
-COPY backup.sh .
+COPY backup.sh erase-unsent-messages.sql ./
 
 RUN chmod +x backup.sh
 

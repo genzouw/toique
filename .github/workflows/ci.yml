@@ -53,6 +53,8 @@ jobs:
             backend:
               - 'backend/**'
               - 'db/**'
+              # backend のテストが実 DB に流して、消去の結果を突き合わせる。
+              - 'backup/erase-unsent-messages.sql'
               - '.prettierrc'
               - '.github/workflows/ci.yml'
             migrations:
@@ -144,6 +146,8 @@ jobs:
         run: bun test scripts/detect-secrets-diff.test.mjs
       - name: Run backup/restore-test.sh regression test
         run: bun test scripts/restore-test.test.mjs
+      - name: Run backup/backup.sh regression test
+        run: bun test scripts/backup.test.mjs
       - name: Run evaluate-workflow-health.mjs regression test
         run: bun test scripts/evaluate-workflow-health.test.mjs
       # pre-push のテストは、秘密の内容を本物の gitleaks が検出することを確かめる
