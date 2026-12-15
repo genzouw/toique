@@ -168,6 +168,28 @@ describe('ルートのレスポンスに含まれる列', () => {
     expect(res.status).toBe(400);
   });
 
+  it('POST /forms はバージョン桁が RFC 9562 にない lineChannelId を受け付ける', async () => {
+    // PostgreSQL の uuid 型はバージョン桁を問わないため、パスの ID と同じく形だけで判定する
+    const [channel] = await db
+      .insert(lineChannels)
+      .values({
+        id: randomUUID().replace(/^(.{14})./, '$10'),
+        tenantId,
+        channelId: `columns-test-${randomUUID()}`,
+        channelSecret: 's',
+        channelAccessToken: 't',
+        displayName: 'Columns Test',
+      })
+      .returning({ id: lineChannels.id });
+
+    const res = await send('POST', '/forms', {
+      name: 'n',
+      lineChannelId: channel!.id,
+      schema,
+    });
+    expect(res.status).toBe(201);
+  });
+
   it('PATCH /forms/:id は更新したフォームの全項目を返す', async () => {
     const res = await send('PATCH', `/forms/${formId}`, { name: 'renamed' });
     expect(res.status).toBe(200);

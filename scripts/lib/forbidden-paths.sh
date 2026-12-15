@@ -30,9 +30,11 @@ ALLOWED_PATH_PATTERN='(^|/)(\.env\.(example|sample|template|dist)|\.secretlintrc
 # grep の終了コード 1（該当なし）だけを正常として扱い、2 以上（正規表現の誤りや
 # 読み込みの失敗）はそのまま返す。呼び出し元の `set -e` で止まり、検査できなかった
 # ことが「禁止ファイルなし」に紛れない。
+# grep に `LC_ALL=C` を付けるのは、UTF-8 ロケールの GNU grep が不正な UTF-8 のパスを
+# バイナリ扱いし、一致した行を出力しないのを防ぐため。
 filter_forbidden_paths() {
   _forbidden_paths_rc=0
-  _forbidden_paths_candidates=$(grep -E "$FORBIDDEN_PATH_PATTERN") || _forbidden_paths_rc=$?
+  _forbidden_paths_candidates=$(LC_ALL=C grep -E "$FORBIDDEN_PATH_PATTERN") || _forbidden_paths_rc=$?
   if [ "$_forbidden_paths_rc" -eq 1 ]; then
     return 0
   fi
@@ -41,7 +43,7 @@ filter_forbidden_paths() {
   fi
 
   _forbidden_paths_rc=0
-  printf '%s\n' "$_forbidden_paths_candidates" | grep -Ev "$ALLOWED_PATH_PATTERN" || _forbidden_paths_rc=$?
+  printf '%s\n' "$_forbidden_paths_candidates" | LC_ALL=C grep -Ev "$ALLOWED_PATH_PATTERN" || _forbidden_paths_rc=$?
   if [ "$_forbidden_paths_rc" -gt 1 ]; then
     return "$_forbidden_paths_rc"
   fi

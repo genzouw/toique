@@ -12,9 +12,13 @@ bun x lint-staged
 # `--diff-filter=d` で「削除 (Deleted)」を除外: リスクは「機密ファイルがリポジトリに
 # 含まれること」なので、すでにコミットされてしまった機密ファイルを `git rm` で
 # 削除しようとした際にこのチェックでブロックされないようにする。
+# `-z` を付けないと、git は非 ASCII や引用符を含むパスを引用符で囲んで出力し、`$` で
+# 終わる正規表現に一致しない。NUL を改行に変え、パス内の改行は `?` にして 1 行 1 件にする。
 # shellcheck source=SCRIPTDIR/../scripts/lib/forbidden-paths.sh
 . "$(dirname "$0")/../scripts/lib/forbidden-paths.sh"
-FORBIDDEN_FILES=$(git diff --cached --name-only --diff-filter=d | filter_forbidden_paths)
+FORBIDDEN_FILES=$(git diff --cached --name-only --diff-filter=d -z \
+  | LC_ALL=C tr '\n\000' '?\n' \
+  | filter_forbidden_paths)
 
 if [ -n "$FORBIDDEN_FILES" ]; then
   echo "🚨 [Security Error] The following sensitive files are staged for commit:"
@@ -291,11 +295,13 @@ fi
 # `bun --cwd <dir> run <script>` は bun 1.4.5 で bun run の使い方を表示するだけで
 # スクリプトを実行せず、終了コード 0 を返すため、検査が黙って飛ばされる。
 changed_backend=$(git diff --cached --name-only -- 'backend/src/')
-changed_frontend=$(git diff --cached --name-only -- 'frontend/src/')
+# frontend のテストは料金と上限の表示の突き合わせに backend の plan-config.ts を読む。
+changed_frontend=$(git diff --cached --name-only -- 'frontend/src/' 'backend/src/lib/plan-config.ts')
 # frontend の型検査は `tsc -b` の対象 (frontend/tsconfig*.json の include) と設定の変更でも実行する。
-# テストの実行条件は frontend/src/ のまま。
+# テストの実行条件は frontend/src/ と plan-config.ts のまま。
 changed_frontend_types=$(git diff --cached --name-only -- \
-  'frontend/src/' 'frontend/e2e/' 'frontend/functions/' 'frontend/*.config.ts' 'frontend/tsconfig*.json')
+  'frontend/src/' 'frontend/e2e/' 'frontend/functions/' 'frontend/*.config.ts' 'frontend/tsconfig*.json' \
+  'backend/src/lib/plan-config.ts')
 
 if [ -n "$changed_backend" ]; then
   echo "🔍 Running backend typecheck..."

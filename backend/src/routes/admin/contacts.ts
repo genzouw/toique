@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { desc, eq } from 'drizzle-orm';
 import db from '../../db.js';
 import { contacts, tenants } from '../../schema.js';
+import { idParam } from '../../lib/validation.js';
 
 const app = new Hono();
 
@@ -53,7 +54,7 @@ app.get('/', async (c) => {
 /**
  * GET /api/v1/admin/contacts/:id
  */
-app.get('/:id', async (c) => {
+app.get('/:id', idParam, async (c) => {
   const id = c.req.param('id');
   const [row] = await db
     .select({ ...contactColumns, tenantName: tenants.name })
@@ -69,7 +70,7 @@ app.get('/:id', async (c) => {
  * PATCH /api/v1/admin/contacts/:id
  * ステータス変更 (new / in_review / done)
  */
-app.patch('/:id', async (c) => {
+app.patch('/:id', idParam, async (c) => {
   const id = c.req.param('id');
   const body = (await c.req.json().catch(() => null)) as Record<
     string,

@@ -1,22 +1,22 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { Construct } from 'constructs';
-import { App, TerraformStack, GcsBackend } from 'cdktf';
-import { GoogleProvider } from '@cdktf/provider-google/lib/provider';
-import { StorageBucket } from '@cdktf/provider-google/lib/storage-bucket';
-import { StorageBucketIamMember } from '@cdktf/provider-google/lib/storage-bucket-iam-member';
-import { ServiceAccount } from '@cdktf/provider-google/lib/service-account';
-import { ProjectIamMember } from '@cdktf/provider-google/lib/project-iam-member';
-import { SecretManagerSecret } from '@cdktf/provider-google/lib/secret-manager-secret';
-import { SecretManagerSecretIamMember } from '@cdktf/provider-google/lib/secret-manager-secret-iam-member';
-import { CloudRunV2Job } from '@cdktf/provider-google/lib/cloud-run-v2-job';
-import { CloudRunV2JobIamMember } from '@cdktf/provider-google/lib/cloud-run-v2-job-iam-member';
-import { CloudSchedulerJob } from '@cdktf/provider-google/lib/cloud-scheduler-job';
-import { IamWorkloadIdentityPool } from '@cdktf/provider-google/lib/iam-workload-identity-pool';
-import { IamWorkloadIdentityPoolProvider } from '@cdktf/provider-google/lib/iam-workload-identity-pool-provider';
-import { ServiceAccountIamMember } from '@cdktf/provider-google/lib/service-account-iam-member';
-import { ArtifactRegistryRepository } from '@cdktf/provider-google/lib/artifact-registry-repository';
-import { CloudRunDomainMapping } from '@cdktf/provider-google/lib/cloud-run-domain-mapping';
+import { App, TerraformStack, GcsBackend } from 'cdktn';
+import { GoogleProvider } from '@cdktn/provider-google/lib/provider';
+import { StorageBucket } from '@cdktn/provider-google/lib/storage-bucket';
+import { StorageBucketIamMember } from '@cdktn/provider-google/lib/storage-bucket-iam-member';
+import { ServiceAccount } from '@cdktn/provider-google/lib/service-account';
+import { ProjectIamMember } from '@cdktn/provider-google/lib/project-iam-member';
+import { SecretManagerSecret } from '@cdktn/provider-google/lib/secret-manager-secret';
+import { SecretManagerSecretIamMember } from '@cdktn/provider-google/lib/secret-manager-secret-iam-member';
+import { CloudRunV2Job } from '@cdktn/provider-google/lib/cloud-run-v2-job';
+import { CloudRunV2JobIamMember } from '@cdktn/provider-google/lib/cloud-run-v2-job-iam-member';
+import { CloudSchedulerJob } from '@cdktn/provider-google/lib/cloud-scheduler-job';
+import { IamWorkloadIdentityPool } from '@cdktn/provider-google/lib/iam-workload-identity-pool';
+import { IamWorkloadIdentityPoolProvider } from '@cdktn/provider-google/lib/iam-workload-identity-pool-provider';
+import { ServiceAccountIamMember } from '@cdktn/provider-google/lib/service-account-iam-member';
+import { ArtifactRegistryRepository } from '@cdktn/provider-google/lib/artifact-registry-repository';
+import { CloudRunDomainMapping } from '@cdktn/provider-google/lib/cloud-run-domain-mapping';
 
 class MyStack extends TerraformStack {
   constructor(scope: Construct, id: string) {
@@ -28,7 +28,7 @@ class MyStack extends TerraformStack {
       const value = process.env[name]?.trim();
       if (!value) {
         throw new Error(
-          `${name} is required for cdktf synth/deploy. Set it as an environment variable before running.`,
+          `${name} is required for cdktn synth/deploy. Set it as an environment variable before running.`,
         );
       }
       return value;
@@ -177,8 +177,8 @@ class MyStack extends TerraformStack {
     // CI (deploy.yml) は `gcloud run jobs deploy --image=${SHA}` で SHA タグ付き
     // image を貼り直すため、本ファイルでは `:latest` のプレースホルダーを定義しつつ
     // image の実値は Terraform 管理外として扱う。これを無視しないと、毎回の
-    // cdktf diff で image が「SHA → :latest」のフラップとして検出され、
-    // 不用意な cdktf apply で実 image が `:latest`（存在しないタグ）に書き戻されて
+    // cdktn diff で image が「SHA → :latest」のフラップとして検出され、
+    // 不用意な cdktn deploy で実 image が `:latest`（存在しないタグ）に書き戻されて
     // バックアップが pull 失敗で停止する事故につながる。
     //
     // `client` / `client_version` は gcloud or Terraform 等の更新クライアント名が

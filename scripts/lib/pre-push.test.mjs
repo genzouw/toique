@@ -4,12 +4,13 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // .husky/pre-push は、push する範囲を git log で読めないときに push を止める。
@@ -18,13 +19,31 @@ import { fileURLToPath } from 'node:url';
 const PRE_PUSH_PATH = fileURLToPath(
   new URL('../../.husky/pre-push', import.meta.url),
 );
+const PRE_COMMIT_PATH = fileURLToPath(
+  new URL('../../.husky/pre-commit', import.meta.url),
+);
+const FORBIDDEN_PATHS_WORKFLOW_PATH = fileURLToPath(
+  new URL('../../.github/workflows/forbidden-paths.yml', import.meta.url),
+);
+const FORBIDDEN_PATHS_LIB_PATH = fileURLToPath(
+  new URL('./forbidden-paths.sh', import.meta.url),
+);
 
 const Z40 = '0'.repeat(40);
 // どのリポジトリにも存在しないコミット
 const MISSING_SHA = '1'.repeat(40);
 
 // gitleaks の無い環境を再現するときに、PATH へ置くコマンド
-const COMMANDS_WITHOUT_GITLEAKS = ['git', 'sh', 'grep', 'sort', 'dirname'];
+const COMMANDS_WITHOUT_GITLEAKS = [
+  'git',
+  'sh',
+  'grep',
+  'sort',
+  'dirname',
+  'tr',
+  'mktemp',
+  'rm',
+];
 
 let workDir;
 let repoDir;
@@ -59,6 +78,7 @@ function git(args) {
 }
 
 function commit(path) {
+  mkdirSync(dirname(join(repoDir, path)), { recursive: true });
   writeFileSync(join(repoDir, path), 'placeholder\n');
   git(['add', '-f', '--', path]);
   git(['commit', '--quiet', '--no-verify', '-m', `add ${path}`]);
@@ -169,4 +189,165 @@ describe('.husky/pre-push の git log の失敗', () => {
     expect(result.status).toBe(1);
     expect(result.stdout).toContain('server.pem');
   });
+});
+
+// ファイルシステムが受け付けない名前（不正な UTF-8）も作れるように、索引へ直接登録する
+function commitRawPath(pathBytes) {
+  writeFileSync(join(repoDir, 'blob'), 'placeholder\n');
+  const blob = git(['hash-object', '-w', 'blob']);
+  const result = spawnSync('git', ['update-index', '-z', '--index-info'], {
+    cwd: repoDir,
+    env,
+    input: Buffer.concat([
+      Buffer.from(`100644 ${blob}\t`),
+      pathBytes,
+      Buffer.from('\0'),
+    ]),
+  });
+  expect(result.status).toBe(0);
+  git(['commit', '--quiet', '--no-verify', '-m', 'add raw path']);
+  return git(['rev-parse', 'HEAD']);
+}
+
+// git は、非 ASCII・引用符・バックスラッシュ・改行を含むパスを `-z` なしでは引用符で
+// 囲んで出力する (Issue #1262)
+describe('.husky/pre-push の引用符付きで出力されるパス', () => {
+  for (const [label, path, shown] of [
+    ['非 ASCII の名前', '鍵.pem', '鍵.pem'],
+    ['非 ASCII のディレクトリ', '設定/.env', '設定/.env'],
+    ['二重引用符を含む名前', 'q"uote.pem', 'q"uote.pem'],
+    ['バックスラッシュを含む名前', 'back\\slash.pem', 'back\\slash.pem'],
+    ['改行を含む名前', 'new\nline.pem', 'new?line.pem'],
+  ]) {
+    it(`${label}の禁止ファイルは push を止める`, () => {
+      const base = commit('README.md');
+      const sha = commit(path);
+      const result = prePush([[sha, base]], withGitleaks());
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain(`\n${shown}\n`);
+    });
+  }
+
+  it('不正な UTF-8 の名前の禁止ファイルは push を止める', () => {
+    const base = commit('README.md');
+    const sha = commitRawPath(
+      Buffer.concat([Buffer.from([0xff]), Buffer.from('.pem')]),
+    );
+    // UTF-8 のロケールでも検出できることを確かめる
+    const result = prePush([[sha, base]], {
+      ...withGitleaks(),
+      LC_ALL: 'C.UTF-8',
+    });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('.pem');
+  });
+
+  // 区切りの NUL や改行が名前の先頭に残ると、パスの先頭を条件にするパターンが外れる
+  it('途中のコミットにある、名前の先頭が条件の禁止ファイルも止める', () => {
+    const base = commit('README.md');
+    commit('pr_body.md');
+    const sha = commit('index.ts');
+    const result = prePush([[sha, base]], withGitleaks());
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('\npr_body.md\n');
+  });
+
+  // pre-commit と CI が許可する名前。片方だけで止まると、コミットできたものを push できない
+  for (const path of ['設定/.env.example', '設定/.secretlintrc.json']) {
+    it(`非 ASCII のディレクトリの ${path.split('/')[1]} は push を通す`, () => {
+      const base = commit('README.md');
+      const sha = commit(path);
+      const result = prePush([[sha, base]], withGitleaks());
+      expect(result.stdout).not.toContain('Security Error');
+      expect(result.status).toBe(0);
+    });
+  }
+});
+
+// 署名の検証結果がファイル一覧の前に出力されると、改行の変換で先頭のパスに連結され、
+// パスの先頭を条件にするパターンが外れる
+describe('.husky/pre-push の log.showSignature の設定', () => {
+  it('署名付きコミットの禁止ファイルも push を止める', () => {
+    const key = join(workDir, 'signing-key');
+    const keygen = spawnSync(
+      'ssh-keygen',
+      ['-q', '-t', 'ed25519', '-N', '', '-f', key],
+      { encoding: 'utf8' },
+    );
+    expect(keygen.status).toBe(0);
+    const allowedSigners = join(workDir, 'allowed-signers');
+    writeFileSync(
+      allowedSigners,
+      `test@example.com ${readFileSync(`${key}.pub`, 'utf8')}`,
+    );
+    const base = commit('README.md');
+    git(['config', 'gpg.format', 'ssh']);
+    git(['config', 'user.signingkey', key]);
+    git(['config', 'gpg.ssh.allowedSignersFile', allowedSigners]);
+    git(['config', 'commit.gpgsign', 'true']);
+    git(['config', 'log.showSignature', 'true']);
+    const sha = commit('.env');
+    const result = prePush([[sha, base]], withGitleaks());
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('\n.env\n');
+  });
+});
+
+// pre-commit と CI も同じ理由で `-z` が要る。競合の解消などで落ちたら気づけるようにする
+describe('pre-commit と forbidden-paths.yml の引用符付きで出力されるパス', () => {
+  it('pre-commit は、非 ASCII の名前の禁止ファイルのコミットを止める', () => {
+    // 先頭の lint-staged は、パスの検査と関係ないため何もしないコマンドに差し替える
+    const binDir = join(workDir, 'stub-bun');
+    mkdirSync(binDir);
+    writeFileSync(join(binDir, 'bun'), '#!/bin/sh\nexit 0\n');
+    chmodSync(join(binDir, 'bun'), 0o755);
+    writeFileSync(join(repoDir, '鍵.pem'), 'placeholder\n');
+    git(['add', '--', '鍵.pem']);
+    const result = spawnSync('/bin/sh', [PRE_COMMIT_PATH], {
+      cwd: repoDir,
+      encoding: 'utf8',
+      env: { ...env, PATH: `${binDir}:${process.env.PATH}` },
+    });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('staged for commit:\n鍵.pem\n');
+  });
+
+  // SCAN_BASE の有無で、git log を実行する行が分かれる
+  for (const [label, scanBase] of [
+    ['コミット範囲の検査', (base) => base],
+    ['新規ブランチの検査', () => ''],
+  ]) {
+    it(`CI の${label}は、非 ASCII の名前の禁止ファイルで失敗する`, () => {
+      const workflow = Bun.YAML.parse(
+        readFileSync(FORBIDDEN_PATHS_WORKFLOW_PATH, 'utf8'),
+      );
+      const { run } = Object.values(workflow.jobs)
+        .flatMap((job) => job.steps)
+        .find((step) => step.run?.includes('FORBIDDEN_FILES'));
+      // workflow は checkout したリポジトリのルートから判定のライブラリを読むため、
+      // 一時リポジトリの同じ位置に置く（コミットはしない）
+      mkdirSync(join(repoDir, 'scripts/lib'), { recursive: true });
+      symlinkSync(
+        FORBIDDEN_PATHS_LIB_PATH,
+        join(repoDir, 'scripts/lib/forbidden-paths.sh'),
+      );
+      const base = commit('README.md');
+      git(['update-ref', 'refs/remotes/origin/main', base]);
+      const sha = commit('鍵.pem');
+      const result = spawnSync('bash', ['-c', run], {
+        cwd: repoDir,
+        encoding: 'utf8',
+        env: {
+          ...env,
+          DEFAULT_BRANCH: 'main',
+          EVENT_NAME: 'push',
+          PR_HEAD_SHA: '',
+          PUSH_CURRENT_SHA: sha,
+          SCAN_BASE: scanBase(base),
+        },
+      });
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain('\n鍵.pem\n');
+    });
+  }
 });

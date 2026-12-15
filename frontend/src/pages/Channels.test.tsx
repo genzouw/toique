@@ -1,9 +1,11 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Channels from './Channels';
-import { api, type LineChannel } from '../lib/api';
+import { api, ApiError, type LineChannel } from '../lib/api';
 
-vi.mock('../lib/api', () => ({
+// ApiError は本物を使い、画面が instanceof で判定できるようにする
+vi.mock('../lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/api')>()),
   api: {
     listChannels: vi.fn(),
     createChannel: vi.fn(),
@@ -130,6 +132,58 @@ describe('Channels Page', () => {
       expect(api.deleteChannel).toHaveBeenCalledWith('ch-1');
       // No refresh should happen on failure
       expect(api.listChannels).toHaveBeenCalledTimes(1);
+    });
+  });
+  describe('create flow', () => {
+    function fillAndSubmit() {
+      fireEvent.change(screen.getByLabelText(/表示名/), {
+        target: { value: 'Brand' },
+      });
+      fireEvent.change(screen.getByLabelText(/Channel ID/), {
+        target: { value: '2001234567' },
+      });
+      fireEvent.change(screen.getByLabelText(/Channel Secret/), {
+        target: { value: 'secret' },
+      });
+      fireEvent.change(screen.getByLabelText(/Channel Access Token/), {
+        target: { value: 'token' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'チャネルを登録' }));
+    }
+
+    it('shows the API message when the channel is already registered (409)', async () => {
+      vi.mocked(api.createChannel).mockRejectedValue(
+        new ApiError(
+          409,
+          JSON.stringify({
+            error: 'この LINE チャネルはすでに登録されています',
+          }),
+        ),
+      );
+
+      render(<Channels />);
+      await screen.findByText('Test Channel 1');
+      fillAndSubmit();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /^この LINE チャネルはすでに登録されています$/,
+      );
+    });
+
+    it('keeps the raw message for other API errors', async () => {
+      vi.mocked(api.createChannel).mockRejectedValue(
+        new ApiError(500, JSON.stringify({ error: 'Internal Server Error' })),
+      );
+
+      render(<Channels />);
+      await screen.findByText('Test Channel 1');
+      fillAndSubmit();
+
+      expect(
+        await screen.findByText(
+          'API error: 500 {"error":"Internal Server Error"}',
+        ),
+      ).toBeInTheDocument();
     });
   });
 });
