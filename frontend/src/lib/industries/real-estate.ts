@@ -1,5 +1,6 @@
 import { Home } from 'lucide-react';
 import type { IndustryContent } from './index';
+import { buildTemplateExample } from './template';
 
 const realEstate: IndustryContent = {
   slug: 'real-estate',
@@ -51,40 +52,36 @@ const realEstate: IndustryContent = {
         '設備不具合・契約相談・退去相談などを種別選択式で受付。管理業務の効率化に活用できます。',
     },
   ],
-  formTemplateExample: JSON.stringify(
-    {
-      trigger: '物件相談',
-      steps: [
-        {
-          type: 'choice',
-          label: '希望エリア',
-          options: ['都心部', '郊外', '駅近（徒歩10分以内）', 'その他'],
-        },
-        {
-          type: 'choice',
-          label: '予算（月額家賃）',
-          options: ['〜8万円', '8〜12万円', '12〜18万円', '18万円以上'],
-        },
-        {
-          type: 'choice',
-          label: '希望間取り',
-          options: ['1K/1R', '1LDK', '2LDK', '3LDK以上'],
-        },
-        { type: 'text', label: '入居希望時期' },
-        {
-          type: 'choice',
-          label: 'ペット可希望',
-          options: ['必須', '可能ならあり', '不要'],
-        },
-        { type: 'text', label: '内見希望日時とお名前・連絡先' },
-        {
-          type: 'end',
-          message: 'ご希望を承りました。担当よりご連絡いたします。',
-        },
-      ],
-    },
-    null,
-    2,
+  triggerKeyword: '物件相談',
+  formTemplateExample: buildTemplateExample(
+    [
+      {
+        field: '希望エリア',
+        prompt: '希望エリアを選んでください',
+        choices: ['都心部', '郊外', '駅近（徒歩10分以内）', 'その他'],
+      },
+      {
+        field: '予算',
+        prompt: '予算（月額家賃）を選んでください',
+        choices: ['〜8万円', '8〜12万円', '12〜18万円', '18万円以上'],
+      },
+      {
+        field: '希望間取り',
+        prompt: '希望の間取りを選んでください',
+        choices: ['1K/1R', '1LDK', '2LDK', '3LDK以上'],
+      },
+      { field: '入居希望時期', prompt: '入居希望時期を入力してください' },
+      {
+        field: 'ペット可希望',
+        prompt: 'ペット可の物件を希望しますか？',
+        choices: ['必須', '可能ならあり', '不要'],
+      },
+      {
+        field: '内見希望日時と連絡先',
+        prompt: '内見希望日時とお名前・連絡先を入力してください',
+      },
+    ],
+    'ご希望を承りました。担当よりご連絡いたします。',
   ),
   faq: [
     {

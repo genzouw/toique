@@ -135,21 +135,60 @@ describe('Channels Page', () => {
     });
   });
   describe('create flow', () => {
-    function fillAndSubmit() {
+    function fillAndSubmit(overrides: Record<string, string> = {}) {
+      const values = {
+        channelId: '2001234567',
+        channelSecret: 'secret', // pragma: allowlist secret
+        channelAccessToken: 'token',
+        ...overrides,
+      };
       fireEvent.change(screen.getByLabelText(/表示名/), {
         target: { value: 'Brand' },
       });
       fireEvent.change(screen.getByLabelText(/Channel ID/), {
-        target: { value: '2001234567' },
+        target: { value: values.channelId },
       });
       fireEvent.change(screen.getByLabelText(/Channel Secret/), {
-        target: { value: 'secret' },
+        target: { value: values.channelSecret },
       });
       fireEvent.change(screen.getByLabelText(/Channel Access Token/), {
-        target: { value: 'token' },
+        target: { value: values.channelAccessToken },
       });
       fireEvent.click(screen.getByRole('button', { name: 'チャネルを登録' }));
     }
+
+    it('前後の空白を取り除いた値を送る', async () => {
+      render(<Channels />);
+      await screen.findByText('Test Channel 1');
+      fillAndSubmit({
+        channelId: ' 2001234567 ',
+        channelSecret: '  secret  ', // pragma: allowlist secret
+        channelAccessToken: '\u3000token\t',
+      });
+
+      await waitFor(() => {
+        expect(api.createChannel).toHaveBeenCalledWith({
+          channelId: '2001234567',
+          channelSecret: 'secret', // pragma: allowlist secret
+          channelAccessToken: 'token',
+          displayName: 'Brand',
+        });
+      });
+    });
+
+    it.each(['channelId', 'channelSecret', 'channelAccessToken'])(
+      '%s が空白だけなら登録せず、理由を表示する',
+      async (field) => {
+        render(<Channels />);
+        await screen.findByText('Test Channel 1');
+        fillAndSubmit({ [field]: '   ' });
+
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'Channel ID・Channel Secret・Channel Access Token は空白だけでは登録できません',
+        );
+        expect(api.createChannel).not.toHaveBeenCalled();
+      },
+    );
 
     it('shows the API message when the channel is already registered (409)', async () => {
       vi.mocked(api.createChannel).mockRejectedValue(
@@ -167,6 +206,26 @@ describe('Channels Page', () => {
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
         /^この LINE チャネルはすでに登録されています$/,
+      );
+    });
+
+    it('shows the API message when the plan limit is reached (403)', async () => {
+      vi.mocked(api.createChannel).mockRejectedValue(
+        new ApiError(
+          403,
+          JSON.stringify({
+            error: 'LINEチャネルの登録上限に達しています',
+            allowed: false,
+          }),
+        ),
+      );
+
+      render(<Channels />);
+      await screen.findByText('Test Channel 1');
+      fillAndSubmit();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /^LINEチャネルの登録上限に達しています$/,
       );
     });
 
