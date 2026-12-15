@@ -7,11 +7,11 @@ const articles: FaqArticle[] = [
     question: '料金はかかりますか？',
     answerParagraphs: [
       'Toique はアカウント登録と基本機能を無料でご利用いただけます。LINE 公式アカウントの連携、対話フォームの作成、CSV エクスポートなどの主要機能は Free プランでご利用可能です。',
-      '有料の Pro プランでは、連携できる LINE チャネル数や月あたりの回答受信数、メンバー数の上限が拡張されます。詳細なプラン比較は料金プランページをご確認ください。',
+      '有料の Pro プランでは、連携できる LINE チャネル数、フォーム数、月あたりの回答受信数の上限が拡張されます。詳細なプラン比較は料金プランページをご確認ください。',
       '途中でプランを切り替えることもできますので、まずは無料プランから試していただくことをおすすめします。',
     ],
     relatedSlugs: ['pricing-free-limits', 'pricing-payment-method'],
-    updatedAt: '2026-04-23',
+    updatedAt: '2026-12-13',
   },
   {
     slug: 'pricing-free-limits',
