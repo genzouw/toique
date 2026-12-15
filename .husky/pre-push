@@ -37,6 +37,14 @@ if ! command -v gitleaks >/dev/null 2>&1; then
   fi
 fi
 
+# remerge は git 2.36 以降で使える。gitleaks は内部の git log が失敗しても終了コード 0 を
+# 返すため、使えない git では検査が素通りする。その場合は first-parent に切り替える
+# (取り込んだ側の変更も検査するので、誤検知が増える)。
+TWO_PARENT_DIFF=remerge
+if ! git log -n 0 --diff-merges=remerge >/dev/null 2>&1; then
+  TWO_PARENT_DIFF=first-parent
+fi
+
 while read -r local_ref local_sha remote_ref remote_sha || [ -n "$local_ref" ]
 do
   if [ "$local_sha" = "$z40" ]; then
@@ -63,15 +71,21 @@ do
   # POSIX sh には pipefail が無く、パイプラインにつなぐと git log の失敗が捨てられて
   # 「該当なし」になる。出力を先に受けて終了コードを確かめ、失敗したら push を止める。
   # 後段の gitleaks は範囲が不正でも 0 件として終了コード 0 を返すため、ここで止める。
+  # git log はマージコミットの差分を既定では出力しないため、コンフリクト解消で加えた
+  # ファイルを列挙できるように --diff-merges を指定する。dense-combined は全ての親と
+  # 異なるパスだけを出力するので、取り込んだ側の変更を改めて検査せずに済む。
+  # この指定は git 2.31 以降で使える。古い git でもここで失敗して push が止まるため、
+  # 失敗時の案内に必要な版を含める。
   # `-z` を付けないと、git は非 ASCII や引用符を含むパスを引用符で囲んで出力し、`$` で
   # 終わる正規表現に一致しない。
   # `log.showSignature` が有効だと署名の検証結果がパスの前に出力され、先頭のパスに
   # 連結されるため、`--no-show-signature` で止める。
   # shellcheck disable=SC2086 # RANGE は "<sha> --not --remotes" 等の複数トークンを意図的に含む
-  if ! git log --no-show-signature -z --name-only --pretty=format: --diff-filter=d $RANGE >"$LOG_FILE"; then
+  if ! git log --no-show-signature -z --diff-merges=dense-combined --name-only --pretty=format: --diff-filter=d $RANGE >"$LOG_FILE"; then
     echo "🚨 [Security Error] git log failed for range: $RANGE"
     echo "Push is blocked because the commits to be pushed could not be inspected."
     echo "If the remote commit is missing locally, run 'git fetch $1 $remote_ref' and push again."
+    echo "This check requires git 2.31 or later (current: $(git --version))."
     exit 1
   fi
   # NUL を改行に変え、パス内の改行は `?` にして 1 行 1 件にする。
@@ -94,11 +108,42 @@ do
   # 2. Gitleaks による内容のスキャン
   if [ -n "$GITLEAKS_CMD" ]; then
     echo "🔍 Running gitleaks on commits to be pushed..."
-    if ! "$GITLEAKS_CMD" detect --log-opts="$RANGE" --redact --verbose --no-banner; then
-      echo "🚨 [Security Error] gitleaks detected secrets in the commits about to be pushed."
-      echo "Push is blocked. Please remove the secrets from your git history before pushing."
-      exit 1
+    # gitleaks は combined 形式の差分を読めないため、内容の検査では別の指定を使う。
+    # 1 回目は通常のコミットと 2 親のマージを検査する。remerge は自動マージの結果との
+    # 差分を出すので、取り込んだ側の変更を改めて検査せずに済む。
+    # 2 回目は 3 親以上のマージ (octopus) を検査する。remerge は octopus の差分を
+    # 出力しないため、first-parent を使う。
+    #
+    # gitleaks は git log が stderr へ出力すると走査を打ち切り、終了コード 0 を返す。
+    # remerge はマージを実行し直すため、手元のカスタムマージドライバの出力が stderr に
+    # 混ざることがある。その範囲は、マージを実行し直さない first-parent で検査する。
+    MERGE_DIFF=$TWO_PARENT_DIFF
+    # shellcheck disable=SC2086
+    if [ "$MERGE_DIFF" = remerge ] &&
+      [ -n "$(git log -p -U0 --max-parents=2 --diff-merges=remerge $RANGE 2>&1 >/dev/null)" ]; then
+      echo "⚠️  git wrote to stderr while re-running merges. Using first-parent diffs instead."
+      MERGE_DIFF=first-parent
     fi
+    for LOG_OPTS in \
+      "--max-parents=2 --diff-merges=$MERGE_DIFF" \
+      "--min-parents=3 --diff-merges=first-parent"; do
+      GITLEAKS_STATUS=0
+      GITLEAKS_OUTPUT=$("$GITLEAKS_CMD" detect --log-opts="$LOG_OPTS $RANGE" --redact --verbose --no-banner 2>&1) || GITLEAKS_STATUS=$?
+      printf '%s\n' "$GITLEAKS_OUTPUT"
+      if [ "$GITLEAKS_STATUS" -ne 0 ]; then
+        echo "🚨 [Security Error] gitleaks detected secrets in the commits about to be pushed."
+        echo "Push is blocked. Please remove the secrets from your git history before pushing."
+        exit 1
+      fi
+      # 走査を打ち切った場合は終了コードで分からないため、出力で判定して push を止める。
+      case "$GITLEAKS_OUTPUT" in
+        *"stderr is not empty"*)
+          echo "🚨 [Security Error] gitleaks could not scan the commits about to be pushed."
+          echo "Push is blocked. Please resolve the git errors shown above and push again."
+          exit 1
+          ;;
+      esac
+    done
   else
     echo "⚠️  gitleaks is not available locally. Skipping content scan for pre-push."
   fi
