@@ -1,5 +1,6 @@
 import { Scissors } from 'lucide-react';
 import type { IndustryContent } from './index';
+import { buildTemplateExample } from './template';
 
 const salon: IndustryContent = {
   slug: 'salon',
@@ -43,41 +44,43 @@ const salon: IndustryContent = {
     {
       title: 'リピーター向けクーポン配布アンケート',
       description:
-        '来店回数や前回施術メニューをヒアリングし、次回使えるクーポンを自動配布できます。',
+        '来店回数や前回施術メニューをヒアリングし、回答完了の返信メッセージで次回使えるクーポンコードを案内できます。利用回数や有効期限の管理は店舗側で行います。',
     },
     {
       title: '施術後フォロー',
       description:
-        '施術から1週間後にスタイルの様子を自動でヒアリング。満足度調査と次回予約導線を兼ねられます。',
+        'お客様が「アンケート」などのキーワードを送ると、仕上がりの感想を対話形式で聞けます。会計時などにキーワードを案内すれば、満足度調査と次回予約導線を兼ねられます。',
     },
   ],
-  formTemplateExample: JSON.stringify(
-    {
-      trigger: '予約',
-      steps: [
-        {
-          type: 'choice',
-          label: 'メニュー',
-          options: ['カット', 'カラー', 'パーマ'],
-        },
-        {
-          type: 'choice',
-          label: '担当者',
-          options: ['指名なし', '山田', '田中'],
-        },
-        { type: 'text', label: '希望日時（例: 12/15 14:00）' },
-        { type: 'text', label: 'お名前とお電話番号' },
-        { type: 'end', message: 'ご予約ありがとうございます。' },
-      ],
-    },
-    null,
-    2,
+  triggerKeyword: '予約',
+  formTemplateExample: buildTemplateExample(
+    [
+      {
+        field: 'メニュー',
+        prompt: 'ご希望のメニューを選んでください',
+        choices: ['カット', 'カラー', 'パーマ'],
+      },
+      {
+        field: '担当者',
+        prompt: '担当者を選んでください',
+        choices: ['指名なし', '山田', '田中'],
+      },
+      {
+        field: '希望日時',
+        prompt: '希望日時を入力してください（例: 12/15 14:00）',
+      },
+      {
+        field: 'お名前とお電話番号',
+        prompt: 'お名前とお電話番号を入力してください',
+      },
+    ],
+    'ご予約ありがとうございます。',
   ),
   faq: [
     {
       question: '当日予約はできますか？',
       answer:
-        'フォームの受付時間を営業時間内に制限でき、当日予約の可否は設定で切り替えられます。営業時間外は翌営業日の予約として受け付けることも可能です。',
+        '受付時間を制限する機能や、当日予約の可否を切り替える設定はありません。公開中のフォームは営業時間外も受け付けます。当日予約の扱いは最初の質問文や完了メッセージで案内し、希望日時を確認して店舗から折り返し連絡する運用がおすすめです。',
     },
     {
       question: 'キャンセル対応はどうなりますか？',

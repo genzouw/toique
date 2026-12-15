@@ -102,7 +102,11 @@ const MessageRow = memo(function MessageRow({
       </td>
       <td className="px-4 py-2 text-slate-700">{m.messageType ?? '—'}</td>
       <td className="px-4 py-2 text-slate-900">
-        {m.text ?? <span className="text-slate-400">(テキストなし)</span>}
+        {m.unsentAt ? (
+          <span className="text-slate-400">送信が取り消されました</span>
+        ) : (
+          (m.text ?? <span className="text-slate-400">(テキストなし)</span>)
+        )}
       </td>
     </tr>
   );

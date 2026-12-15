@@ -58,8 +58,20 @@ export type LinePostbackEvent = LineEventBase & {
   postback: { data: string };
 };
 
+// 利用者が送信を取り消したときに届く。replyToken は無い
+export type LineUnsendEvent = LineEventBase & {
+  type: 'unsend';
+  source: LineSource;
+  timestamp: number;
+  unsend: { messageId: string };
+};
+
 export type LineWebhookEvent = (
-  LineMessageEvent | LineFollowEvent | LineUnfollowEvent | LinePostbackEvent
+  | LineMessageEvent
+  | LineFollowEvent
+  | LineUnfollowEvent
+  | LinePostbackEvent
+  | LineUnsendEvent
 ) & {
   webhookEventId?: string;
   deliveryContext?: { isRedelivery: boolean };

@@ -1,5 +1,5 @@
 {
-  "id": "ebded533-f8a9-4f5f-ae89-6c6a6fe3e60f",
+  "id": "3372212f-2d44-443a-85d9-c4f9f27c8842",
   "prevId": "b4db3a28-8cd6-42f1-9466-4257318045bf",
   "version": "7",
   "dialect": "postgresql",
@@ -429,18 +429,18 @@
           "primaryKey": false,
           "notNull": true
         },
-        "webhook_event_id": {
-          "name": "webhook_event_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "received_at": {
           "name": "received_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "unsent_at": {
+          "name": "unsent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -465,8 +465,8 @@
           "method": "btree",
           "with": {}
         },
-        "inbound_messages_line_channel_id_webhook_event_id_key": {
-          "name": "inbound_messages_line_channel_id_webhook_event_id_key",
+        "inbound_messages_line_channel_id_message_id_idx": {
+          "name": "inbound_messages_line_channel_id_message_id_idx",
           "columns": [
             {
               "expression": "line_channel_id",
@@ -475,13 +475,13 @@
               "nulls": "last"
             },
             {
-              "expression": "webhook_event_id",
-              "isExpression": false,
+              "expression": "(\"raw_event\" -> 'message' ->> 'id')",
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
-          "isUnique": true,
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -727,6 +727,66 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.line_unsent_messages": {
+      "name": "line_unsent_messages",
+      "schema": "",
+      "columns": {
+        "line_channel_id": {
+          "name": "line_channel_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_id": {
+          "name": "message_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unsent_at": {
+          "name": "unsent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "line_unsent_messages_line_channel_id_line_channels_id_fk": {
+          "name": "line_unsent_messages_line_channel_id_line_channels_id_fk",
+          "tableFrom": "line_unsent_messages",
+          "tableTo": "line_channels",
+          "columnsFrom": [
+            "line_channel_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "line_unsent_messages_line_channel_id_message_id_pk": {
+          "name": "line_unsent_messages_line_channel_id_message_id_pk",
+          "columns": [
+            "line_channel_id",
+            "message_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

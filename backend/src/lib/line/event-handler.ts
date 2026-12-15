@@ -5,11 +5,13 @@ import {
   lineUsers,
   inboundMessages,
   lineSessions,
+  lineUnsentMessages,
+  lineMessageIdExpr,
 } from '../../schema.js';
 import { logger } from '../logger.js';
 import { replyMessage } from './client.js';
 import type { LineMessage } from './client.js';
-import type { LineWebhookEvent } from './types.js';
+import type { LineUnsendEvent, LineWebhookEvent } from './types.js';
 import {
   startSession,
   advanceSession,
@@ -213,6 +215,9 @@ async function handleMessageEvent(
     event,
     { messageType: event.message.type, text },
   );
+  // unsend が先に処理されていた場合は、ここで本文を消す（handleUnsendEvent のコメントを参照）。
+  // 再送で保存しなかったときも消す。最初の受信が保存の直後に失敗していても、本文を残さないため
+  await eraseUnsentMessage(channel.id, event.message.id);
   if (!recorded) return;
   if (text === null || !lineUser) return;
 
@@ -283,6 +288,77 @@ async function handleFollowStateEvent(
     );
 }
 
+/**
+ * line_unsent_messages に取り消しが記録されたメッセージの行を、以後は管理画面で見られない状態にする。
+ * 行は残して取り消された時刻を記録し、text を消して raw_event.message を id と type だけにする。
+ * message の下には本文のほか、位置情報・ファイル名・メンション・引用の情報も入るため、キーを選んで消さない。
+ * 取り消しの記録が無い、または行がまだ無いときは何もしない。本文を消した行の数を返す。
+ */
+async function eraseUnsentMessage(
+  channelId: string,
+  messageId: string,
+): Promise<number> {
+  const message = sql`${inboundMessages.rawEvent} -> 'message'`;
+  const updated = await db
+    .update(inboundMessages)
+    .set({
+      text: null,
+      rawEvent: sql`jsonb_set(${inboundMessages.rawEvent}, '{message}', jsonb_build_object('id', ${message} -> 'id', 'type', ${message} -> 'type'))`,
+      unsentAt: sql`${lineUnsentMessages.unsentAt}`,
+    })
+    .where(
+      and(
+        eq(inboundMessages.lineChannelId, channelId),
+        eq(inboundMessages.eventType, 'message'),
+        sql`${lineMessageIdExpr(inboundMessages.rawEvent)} = ${messageId}`,
+        eq(lineUnsentMessages.lineChannelId, channelId),
+        eq(lineUnsentMessages.messageId, messageId),
+      ),
+    )
+    .from(lineUnsentMessages)
+    .returning({ id: inboundMessages.id });
+  return updated.length;
+}
+
+/**
+ * 送信の取り消しを記録してから、取り消されたメッセージの本文を消す。
+ * message と unsend は別の Webhook リクエストで届き、処理の順序は保証されない。
+ * そのため取り消しを line_unsent_messages に残し、message の側も INSERT の後でこの記録を引く。
+ * 両方が「書いてから読む」順になっているので、どちらの順で処理されても少なくとも一方が相手の書き込みを見つける。
+ * 消去に失敗すると行に本文が残るが、一覧 API はこの記録を見て本文を返さない。
+ */
+async function handleUnsendEvent(
+  channel: Channel,
+  event: LineUnsendEvent,
+): Promise<void> {
+  const messageId = event.unsend?.messageId;
+  if (typeof messageId !== 'string' || messageId === '') {
+    throw new Error('LINE unsend event has no messageId');
+  }
+  if (!Number.isFinite(event.timestamp)) {
+    throw new Error('LINE unsend event has no timestamp');
+  }
+
+  // 同じ unsend が再送されても、最初に取り消した時刻を残す
+  await db
+    .insert(lineUnsentMessages)
+    .values({
+      lineChannelId: channel.id,
+      messageId,
+      unsentAt: new Date(event.timestamp),
+    })
+    .onConflictDoNothing();
+
+  const erased = await eraseUnsentMessage(channel.id, messageId);
+  if (erased === 0) {
+    // message の処理がまだ終わっていない場合は、message の側が後で本文を消す
+    logger.info('[line-webhook] unsend recorded before the target message', {
+      lineChannelId: channel.id,
+      messageId,
+    });
+  }
+}
+
 export async function handleLineEvent(
   channel: Channel,
   event: LineWebhookEvent,
@@ -308,5 +384,7 @@ export async function handleLineEvent(
     case 'follow':
     case 'unfollow':
       return handleFollowStateEvent(channel, lineUser, event);
+    case 'unsend':
+      return handleUnsendEvent(channel, event);
   }
 }
