@@ -1,5 +1,6 @@
 import { Scissors } from 'lucide-react';
 import type { IndustryContent } from './index';
+import { buildTemplateExample } from './template';
 
 const salon: IndustryContent = {
   slug: 'salon',
@@ -51,27 +52,29 @@ const salon: IndustryContent = {
         '施術から1週間後にスタイルの様子を自動でヒアリング。満足度調査と次回予約導線を兼ねられます。',
     },
   ],
-  formTemplateExample: JSON.stringify(
-    {
-      trigger: '予約',
-      steps: [
-        {
-          type: 'choice',
-          label: 'メニュー',
-          options: ['カット', 'カラー', 'パーマ'],
-        },
-        {
-          type: 'choice',
-          label: '担当者',
-          options: ['指名なし', '山田', '田中'],
-        },
-        { type: 'text', label: '希望日時（例: 12/15 14:00）' },
-        { type: 'text', label: 'お名前とお電話番号' },
-        { type: 'end', message: 'ご予約ありがとうございます。' },
-      ],
-    },
-    null,
-    2,
+  triggerKeyword: '予約',
+  formTemplateExample: buildTemplateExample(
+    [
+      {
+        field: 'メニュー',
+        prompt: 'ご希望のメニューを選んでください',
+        choices: ['カット', 'カラー', 'パーマ'],
+      },
+      {
+        field: '担当者',
+        prompt: '担当者を選んでください',
+        choices: ['指名なし', '山田', '田中'],
+      },
+      {
+        field: '希望日時',
+        prompt: '希望日時を入力してください（例: 12/15 14:00）',
+      },
+      {
+        field: 'お名前とお電話番号',
+        prompt: 'お名前とお電話番号を入力してください',
+      },
+    ],
+    'ご予約ありがとうございます。',
   ),
   faq: [
     {

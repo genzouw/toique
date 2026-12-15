@@ -1,5 +1,6 @@
 import { GraduationCap } from 'lucide-react';
 import type { IndustryContent } from './index';
+import { buildTemplateExample } from './template';
 
 const school: IndustryContent = {
   slug: 'school',
@@ -51,39 +52,35 @@ const school: IndustryContent = {
         '季節講習や特別講座の申込を期間限定で受付。回答データをCSVで出力し、教材準備に活用できます。',
     },
   ],
-  formTemplateExample: JSON.stringify(
-    {
-      trigger: '体験申込',
-      steps: [
-        {
-          type: 'choice',
-          label: 'お子さまの学年',
-          options: ['小1〜小3', '小4〜小6', '中1〜中3', '高1〜高3'],
-        },
-        {
-          type: 'choice',
-          label: '希望科目',
-          options: ['算数・数学', '国語', '英語', '理科', '社会', '総合'],
-        },
-        {
-          type: 'choice',
-          label: '希望曜日',
-          options: ['平日', '土曜', '日曜'],
-        },
-        {
-          type: 'choice',
-          label: '希望時間帯',
-          options: ['16:00〜', '17:00〜', '18:00〜', '19:00〜'],
-        },
-        { type: 'text', label: '保護者氏名・連絡先' },
-        {
-          type: 'end',
-          message: '体験申込を受け付けました。担当よりご連絡します。',
-        },
-      ],
-    },
-    null,
-    2,
+  triggerKeyword: '体験申込',
+  formTemplateExample: buildTemplateExample(
+    [
+      {
+        field: '学年',
+        prompt: 'お子さまの学年を選んでください',
+        choices: ['小1〜小3', '小4〜小6', '中1〜中3', '高1〜高3'],
+      },
+      {
+        field: '希望科目',
+        prompt: '希望科目を選んでください',
+        choices: ['算数・数学', '国語', '英語', '理科', '社会', '総合'],
+      },
+      {
+        field: '希望曜日',
+        prompt: '希望曜日を選んでください',
+        choices: ['平日', '土曜', '日曜'],
+      },
+      {
+        field: '希望時間帯',
+        prompt: '希望時間帯を選んでください',
+        choices: ['16:00〜', '17:00〜', '18:00〜', '19:00〜'],
+      },
+      {
+        field: '保護者氏名と連絡先',
+        prompt: '保護者氏名と連絡先を入力してください',
+      },
+    ],
+    '体験申込を受け付けました。担当よりご連絡します。',
   ),
   faq: [
     {

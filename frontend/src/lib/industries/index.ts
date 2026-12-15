@@ -40,6 +40,8 @@ export interface IndustryContent {
   solutionSteps: string[];
   /** 具体的な活用例 3 件 */
   useCases: UseCase[];
+  /** テンプレート例を登録するときに「トリガーキーワード」欄へ入力する値 */
+  triggerKeyword: string;
   /** フォームテンプレート例 (JSON 文字列 / コードブロック表示用) */
   formTemplateExample: string;
   /** FAQ 3〜4 件 */
