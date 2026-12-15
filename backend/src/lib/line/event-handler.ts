@@ -216,7 +216,8 @@ async function handleMessageEvent(
     { messageType: event.message.type, text },
   );
   // unsend が先に処理されていた場合は、ここで本文を消す（handleUnsendEvent のコメントを参照）。
-  // 再送で保存しなかったときも消す。最初の受信が保存の直後に失敗していても、本文を残さないため
+  // 重複で保存しなかったときも消す。最初の受信が保存の直後に失敗していても、本文を残さないため。
+  // isRedelivery の付いた message の再送は processEvents が読み飛ばすので、ここには来ない
   await eraseUnsentMessage(channel.id, event.message.id);
   if (!recorded) return;
   if (text === null || !lineUser) return;
