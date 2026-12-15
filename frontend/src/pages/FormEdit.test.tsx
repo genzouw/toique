@@ -3,11 +3,13 @@ import { MemoryRouter } from 'react-router';
 import { describe, it, expect, vi } from 'vitest';
 import FormEdit from './FormEdit';
 import { api } from '../lib/api';
+import { INDUSTRIES } from '../lib/industries';
 
 vi.mock('../lib/api', () => ({
   api: {
     listChannels: vi.fn().mockResolvedValue([]),
     getForm: vi.fn(),
+    createForm: vi.fn().mockResolvedValue({ id: 'form-1' }),
   },
 }));
 
@@ -133,6 +135,58 @@ describe('FormEdit', () => {
       expect(
         await screen.findByText(`スキーマ検証エラー: ${message}`),
       ).toBeInTheDocument();
+    },
+  );
+
+  it.each(INDUSTRIES)(
+    '$slug のテンプレート例は JSON タブに貼り付けて保存できる',
+    async ({ formTemplateExample, triggerKeyword }) => {
+      vi.mocked(api.createForm).mockClear();
+      vi.mocked(api.listChannels).mockResolvedValueOnce([
+        { id: 'ch-1', displayName: 'チャネル' } as Awaited<
+          ReturnType<typeof api.listChannels>
+        >[number],
+      ]);
+      render(
+        <MemoryRouter>
+          <FormEdit />
+        </MemoryRouter>,
+      );
+      await screen.findByText('新規フォーム');
+
+      fireEvent.change(screen.getByLabelText('表示名'), {
+        target: { value: 'テスト' },
+      });
+      fireEvent.change(screen.getByLabelText('トリガーキーワード'), {
+        target: { value: triggerKeyword },
+      });
+      fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+      fireEvent.change(
+        screen.getByRole('textbox', { name: 'JSON schema editor' }),
+        { target: { value: formTemplateExample } },
+      );
+      fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+      await vi.waitFor(() =>
+        expect(api.createForm).toHaveBeenCalledWith(
+          expect.objectContaining({
+            triggerKeyword,
+            schema: JSON.parse(formTemplateExample),
+          }),
+        ),
+      );
+
+      // 選択肢の上限は管理画面では検査せず、サーバー (backend/src/lib/forms/types.ts の
+      // ChoiceStepSchema) が保存を拒否する
+      const { steps } = JSON.parse(formTemplateExample) as {
+        steps: Record<string, { choices?: { label: string }[] }>;
+      };
+      for (const { choices = [] } of Object.values(steps)) {
+        expect(choices.length).toBeLessThanOrEqual(13);
+        for (const { label } of choices) {
+          expect(label.length).toBeLessThanOrEqual(20);
+        }
+      }
     },
   );
 });
