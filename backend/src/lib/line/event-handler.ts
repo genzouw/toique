@@ -386,5 +386,11 @@ export async function handleLineEvent(
       return handleFollowStateEvent(channel, lineUser, event);
     case 'unsend':
       return handleUnsendEvent(channel, event);
+    default: {
+      // LineWebhookEvent に型を足して case を書き忘れると、ここで型エラーになる。
+      // 型に無いイベント（join など）が実際に届いたときは、例外にせず何もしない
+      const unhandled: never = event;
+      return unhandled;
+    }
   }
 }
