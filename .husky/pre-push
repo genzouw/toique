@@ -101,14 +101,36 @@ do
     # 差分を出すので、取り込んだ側の変更を改めて検査せずに済む。
     # 2 回目は 3 親以上のマージ (octopus) を検査する。remerge は octopus の差分を
     # 出力しないため、first-parent を使う。
+    #
+    # gitleaks は git log が stderr へ出力すると走査を打ち切り、終了コード 0 を返す。
+    # remerge はマージを実行し直すため、手元のカスタムマージドライバの出力が stderr に
+    # 混ざることがある。その範囲は、マージを実行し直さない first-parent で検査する。
+    MERGE_DIFF=$TWO_PARENT_DIFF
+    # shellcheck disable=SC2086
+    if [ "$MERGE_DIFF" = remerge ] &&
+      [ -n "$(git log -p -U0 --max-parents=2 --diff-merges=remerge $RANGE 2>&1 >/dev/null)" ]; then
+      echo "⚠️  git wrote to stderr while re-running merges. Using first-parent diffs instead."
+      MERGE_DIFF=first-parent
+    fi
     for LOG_OPTS in \
-      "--max-parents=2 --diff-merges=$TWO_PARENT_DIFF" \
+      "--max-parents=2 --diff-merges=$MERGE_DIFF" \
       "--min-parents=3 --diff-merges=first-parent"; do
-      if ! "$GITLEAKS_CMD" detect --log-opts="$LOG_OPTS $RANGE" --redact --verbose --no-banner; then
+      GITLEAKS_STATUS=0
+      GITLEAKS_OUTPUT=$("$GITLEAKS_CMD" detect --log-opts="$LOG_OPTS $RANGE" --redact --verbose --no-banner 2>&1) || GITLEAKS_STATUS=$?
+      printf '%s\n' "$GITLEAKS_OUTPUT"
+      if [ "$GITLEAKS_STATUS" -ne 0 ]; then
         echo "🚨 [Security Error] gitleaks detected secrets in the commits about to be pushed."
         echo "Push is blocked. Please remove the secrets from your git history before pushing."
         exit 1
       fi
+      # 走査を打ち切った場合は終了コードで分からないため、出力で判定して push を止める。
+      case "$GITLEAKS_OUTPUT" in
+        *"stderr is not empty"*)
+          echo "🚨 [Security Error] gitleaks could not scan the commits about to be pushed."
+          echo "Push is blocked. Please resolve the git errors shown above and push again."
+          exit 1
+          ;;
+      esac
     done
   else
     echo "⚠️  gitleaks is not available locally. Skipping content scan for pre-push."

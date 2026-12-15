@@ -284,6 +284,33 @@ describe('.husky/pre-push のマージコミットの検査', () => {
     expect(result.stdout).toContain('gitleaks detected secrets');
   });
 
+  it('マージドライバが stderr へ出力しても、範囲内の秘密鍵は push を止める', () => {
+    const remoteSha = commit('README.md');
+    write('key.txt', PRIVATE_KEY);
+    commitAll('add key');
+    git(['rm', '--quiet', 'key.txt']);
+    commitAll('remove key');
+    write('.git/info/attributes', 'app.txt merge=noisy\n');
+    git(['config', 'merge.noisy.driver', 'echo noise >&2; exit 1']);
+    const { localSha } = mergeWithConflict(() => {});
+
+    const result = prePush([[localSha, remoteSha]], realGitleaks());
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('gitleaks detected secrets');
+  });
+
+  it('gitleaks が git の stderr で走査を打ち切ったら push を止める', () => {
+    const base = commit('README.md');
+    write('.git/info/attributes', 'app.txt diff=noisy\n');
+    git(['config', 'diff.noisy.textconv', 'echo noise >&2; cat']);
+    write('app.txt', 'app\n');
+    const sha = commitAll('app');
+
+    const result = prePush([[sha, base]], realGitleaks());
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('gitleaks could not scan');
+  });
+
   it('git 2.31 より前では、必要な版を案内して push を止める', () => {
     const base = commit('README.md');
     const sha = commit('index.ts');
