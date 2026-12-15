@@ -79,6 +79,7 @@ export type InboundMessage = {
   text: string | null;
   rawEvent?: Record<string, unknown>; // Optional in list endpoints
   receivedAt: string;
+  unsentAt: string | null;
 };
 
 export type InboundMessageListItem = Omit<InboundMessage, 'rawEvent'>;
@@ -207,6 +208,14 @@ export const api = {
   }) =>
     request<LineChannel>('/api/v1/line-channels', {
       method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  updateChannelCredentials: (
+    id: string,
+    input: { channelSecret?: string; channelAccessToken?: string },
+  ) =>
+    request<LineChannel>(`/api/v1/line-channels/${id}`, {
+      method: 'PATCH',
       body: JSON.stringify(input),
     }),
   deleteChannel: (id: string) =>

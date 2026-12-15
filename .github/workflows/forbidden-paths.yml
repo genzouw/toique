@@ -63,6 +63,9 @@ jobs:
           # 範囲内の全コミットの変更パスを個別に列挙し、途中経過のコミットも漏れなく検査する。
           # git log はマージコミットの差分を既定では出力しないため、コンフリクト解消で加えた
           # ファイルは --diff-merges=dense-combined で列挙する。
+          # `-z` を付けないと、git は非 ASCII や引用符を含むパスを引用符で囲んで出力し、`$` で
+          # 終わる正規表現に一致しない。NUL を改行に変え、パス内の改行は `?` にして 1 行 1 件にする。
+          # `LC_ALL=C` は、不正な UTF-8 のパスを grep がバイナリ扱いして出力しないのを防ぐ。
 
           # pull_request では merge commit である github.sha ではなく PR の head を終点にする。
           if [ "$EVENT_NAME" = "pull_request" ]; then
@@ -75,7 +78,7 @@ jobs:
           # 空文字は「起点にできる直前コミットが無い」ことを意味する。
           if [ -n "$SCAN_BASE" ]; then
             echo "コミット範囲 ($SCAN_BASE..$HEAD_SHA) の変更ファイルを確認します..."
-            if ! CHANGED_FILES=$(git log --diff-merges=dense-combined --name-only --pretty=format: --diff-filter=d "$SCAN_BASE".."$HEAD_SHA" 2>/dev/null | sort -u); then
+            if ! CHANGED_FILES=$(git log -z --diff-merges=dense-combined --name-only --pretty=format: --diff-filter=d "$SCAN_BASE".."$HEAD_SHA" 2>/dev/null | LC_ALL=C tr '\n\000' '?\n' | LC_ALL=C sort -u); then
               echo "::error::Unable to inspect the complete commit range (from $SCAN_BASE to $HEAD_SHA). Failing closed instead of falling back to a partial check."
               exit 1
             fi
@@ -90,7 +93,7 @@ jobs:
             # force-push 後も旧コミットは GitHub 上から到達不能となるため、この経路は
             # 「現存するブランチの実体」に対する完全な検査であり fail closed の設計意図を損なわない。
             echo "新規ブランチの push、before SHA が空、または before SHA が到達不能（force-push）を検知しました。origin/$DEFAULT_BRANCH との差分となるコミット履歴を確認します..."
-            if ! CHANGED_FILES=$(git log --diff-merges=dense-combined "$HEAD_SHA" --not "origin/$DEFAULT_BRANCH" --name-only --pretty=format: --diff-filter=d 2>/dev/null | sort -u); then
+            if ! CHANGED_FILES=$(git log -z --diff-merges=dense-combined "$HEAD_SHA" --not "origin/$DEFAULT_BRANCH" --name-only --pretty=format: --diff-filter=d 2>/dev/null | LC_ALL=C tr '\n\000' '?\n' | LC_ALL=C sort -u); then
               echo "::error::Unable to inspect the complete commit history for the new branch (against origin/$DEFAULT_BRANCH). Failing closed instead of falling back to a partial check."
               exit 1
             fi
@@ -110,8 +113,8 @@ jobs:
           # 側の `**/*.env` `**/*.env.*` は拾ってしまうため非対称になっていた）。
           # `.tfstate(\..*)?` と同じ形の非アンカー代替 `.*\.env(\..*)?` を足して揃える。
           FORBIDDEN_FILES=$(echo "$CHANGED_FILES" \
-            | grep -E '((^|/)\.env.*|.*\.env(\..*)?|\.cursor/.*|\.claude/.*|\.aider.*|\.windsurf/.*|\.jules/.*|\.Jules/.*|.*credentials.*\.json|.*secret.*\.json|.*\.pem|.*\.key|.*\.p12|.*\.p8|.*\.keystore|.*\.jks|.*_rsa|.*_ed25519|.*_ecdsa|.*\.sqlite|.*\.db|.*\.log|\.npmrc|\.netrc|.*\.tfstate(\..*)?|(^|/)cdktf\.out(/.*)?|(^|/)\.terraform(/.*)?|(^|/)(pr[_-]body|pr[_-]description|issue[_-]body|commit[_-]msg)[^/]*\.(txt|md)|.*\.(http|rest|patch|diff|local))$' \
-            | grep -Ev '(^|/)(\.env\.(example|sample|template|dist)|\.secretlintrc\.json)$' \
+            | LC_ALL=C grep -E '((^|/)\.env.*|.*\.env(\..*)?|\.cursor/.*|\.claude/.*|\.aider.*|\.windsurf/.*|\.jules/.*|\.Jules/.*|.*credentials.*\.json|.*secret.*\.json|.*\.pem|.*\.key|.*\.p12|.*\.p8|.*\.keystore|.*\.jks|.*_rsa|.*_ed25519|.*_ecdsa|.*\.sqlite|.*\.db|.*\.log|\.npmrc|\.netrc|.*\.tfstate(\..*)?|(^|/)cdktf\.out(/.*)?|(^|/)\.terraform(/.*)?|(^|/)(pr[_-]body|pr[_-]description|issue[_-]body|commit[_-]msg)[^/]*\.(txt|md)|.*\.(http|rest|patch|diff|local))$' \
+            | LC_ALL=C grep -Ev '(^|/)(\.env\.(example|sample|template|dist)|\.secretlintrc\.json)$' \
             || true)
 
           if [ -n "$FORBIDDEN_FILES" ]; then

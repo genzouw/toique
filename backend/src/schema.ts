@@ -8,7 +8,10 @@ import {
   jsonb,
   unique,
   index,
+  primaryKey,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 
 // -----------------------------
 // Better Auth core tables
@@ -182,6 +185,8 @@ export const inboundMessages = pgTable(
     receivedAt: timestamp('received_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // LINE の unsend イベントで送信が取り消された時刻（unsend イベントの timestamp）。取り消し時に text と raw_event の本文を消す
+    unsentAt: timestamp('unsent_at', { withTimezone: true }),
   },
   (t) => [
     // Added composite index on lineChannelId and receivedAt to prevent sequential scans when fetching recent messages per channel.
@@ -189,7 +194,39 @@ export const inboundMessages = pgTable(
       t.lineChannelId,
       t.receivedAt,
     ),
+    // unsend の messageId から取り消された行を引く
+    index('inbound_messages_line_channel_id_message_id_idx').on(
+      t.lineChannelId,
+      lineMessageIdExpr(t.rawEvent),
+    ),
   ],
+);
+
+/**
+ * inbound_messages.raw_event から LINE の message.id を取り出す式。
+ * 検索条件がインデックスの式と食い違うと、エラーもなく全件走査に戻るため、
+ * inbound_messages_line_channel_id_message_id_idx と検索条件の両方でこの関数を使う。
+ */
+export function lineMessageIdExpr(rawEvent: AnyPgColumn) {
+  return sql`(${rawEvent} -> 'message' ->> 'id')`;
+}
+
+// LINE の unsend イベントで取り消されたメッセージ。
+// unsend が message より先に処理されても、後から届いた message の本文を消せるように記録する
+export const lineUnsentMessages = pgTable(
+  'line_unsent_messages',
+  {
+    lineChannelId: uuid('line_channel_id')
+      .notNull()
+      .references(() => lineChannels.id, { onDelete: 'cascade' }),
+    messageId: text('message_id').notNull(),
+    // unsend イベントの timestamp（利用者が取り消した時刻）
+    unsentAt: timestamp('unsent_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.lineChannelId, t.messageId] })],
 );
 
 // -----------------------------

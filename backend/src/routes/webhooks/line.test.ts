@@ -163,6 +163,25 @@ describe('Line Webhook Route', () => {
     );
   });
 
+  it('handles a redelivered unsend event', async () => {
+    const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+
+    const res = await postEvents([
+      {
+        replyToken: 'token-1',
+        type: 'unsend',
+        webhookEventId: 'event-1',
+        deliveryContext: { isRedelivery: true },
+      },
+    ]);
+
+    expect(res.status).toBe(200);
+    expect(
+      handleLineEventMock.mock.calls.map(([, event]) => replyTokenOf(event)),
+    ).toEqual(['token-1']);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
   it('logs a failed query in event handling without its parameter values', async () => {
     const errorSpy = vi
       .spyOn(console, 'error')
