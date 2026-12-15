@@ -46,6 +46,8 @@ jobs:
           filters: |
             frontend:
               - 'frontend/**'
+              # frontend のテストが料金と上限の表示の突き合わせに読む。
+              - 'backend/src/lib/plan-config.ts'
               - '.prettierrc'
               - '.github/workflows/ci.yml'
             backend:
@@ -136,6 +138,8 @@ jobs:
         run: bun test scripts/restore-test.test.mjs
       - name: Run evaluate-workflow-health.mjs regression test
         run: bun test scripts/evaluate-workflow-health.test.mjs
+      - name: Run .husky/pre-push regression test
+        run: bun test scripts/lib/pre-push.test.mjs
 
   frontend:
     name: Frontend (lint / typecheck / format / test / build)

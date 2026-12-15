@@ -58,8 +58,12 @@ export type LinePostbackEvent = LineEventBase & {
   postback: { data: string };
 };
 
-export type LineWebhookEvent =
-  LineMessageEvent | LineFollowEvent | LineUnfollowEvent | LinePostbackEvent;
+export type LineWebhookEvent = (
+  LineMessageEvent | LineFollowEvent | LineUnfollowEvent | LinePostbackEvent
+) & {
+  webhookEventId?: string;
+  deliveryContext?: { isRedelivery: boolean };
+};
 
 export type LineWebhookPayload = {
   destination: string;

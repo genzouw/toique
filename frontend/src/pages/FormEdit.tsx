@@ -61,7 +61,10 @@ function validateSchema(schema: Record<string, unknown>): string | null {
     return 'steps オブジェクトが必要です';
   }
   const steps = schema.steps as Record<string, Record<string, unknown>>;
-  if (!(schema.startStep in steps)) {
+  // in では 'constructor' などの継承したプロパティ名も存在するとみなすため、steps 自身のキーだけを見る
+  const hasStep = (stepId: unknown) =>
+    typeof stepId === 'string' && Object.hasOwn(steps, stepId);
+  if (!hasStep(schema.startStep)) {
     return `startStep "${schema.startStep}" が steps に存在しません`;
   }
 
@@ -76,7 +79,7 @@ function validateSchema(schema: Record<string, unknown>): string | null {
     } else if (step.type === 'text') {
       if (!step.prompt) return `ステップ "${id}" に prompt が必要です`;
       if (!step.field) return `ステップ "${id}" に field が必要です`;
-      if (!step.next || !((step.next as string) in steps)) {
+      if (!step.next || !hasStep(step.next)) {
         return `ステップ "${id}" の next "${step.next}" が steps に存在しません`;
       }
     } else if (step.type === 'choice') {
@@ -87,7 +90,7 @@ function validateSchema(schema: Record<string, unknown>): string | null {
       }
       for (const c of step.choices as Array<Record<string, string>>) {
         if (!c.label) return `ステップ "${id}" の選択肢に label が必要です`;
-        if (!c.next || !(c.next in steps)) {
+        if (!c.next || !hasStep(c.next)) {
           return `ステップ "${id}" の選択肢 "${c.label}" の next "${c.next}" が steps に存在しません`;
         }
       }

@@ -108,4 +108,7 @@ if (!isBunRuntime) {
   appLogger.info(`Toique backend (Bun) listening on :${port}`);
 }
 
-export default Object.assign(app, { port });
+// Bun.serve の idleTimeout は既定で 10 秒で、超えると処理の途中でも接続が切られる。
+// LINE Webhook はイベントを直列に処理してから応答するため、返信の時間切れが重なると 10 秒を超える。
+// この指定は Bun で動かすときの全ルートに効く。
+export default Object.assign(app, { port, idleTimeout: 60 });

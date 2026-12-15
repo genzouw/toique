@@ -48,7 +48,8 @@
   - 新規 submission 受信時の通知先設定
   - テナント別に設定可能
 - [ ] **セッションタイムアウト対応**
-  - 72h 経過した session の自動 abandoned 化 (cron/バッチ)
+  - 期限 (`expires_at`。最後の回答から 72h) を過ぎた session の自動 abandoned 化 (cron/バッチ)
+    - 回答の受け付けは、期限を過ぎた時点で止まる (`findActiveSession()` が期限切れの session を返さない)。残るのは `in_progress` のままの行の後片付け
   - リマインドメッセージ
 
 ### 中長期 (Phase 4 以降)
@@ -78,7 +79,7 @@
 ### インフラ / 本番化
 
 - [ ] **非同期処理のスケール化**
-  - 現在 queueMicrotask → BullMQ (Redis) or Cloud Tasks に差し替え
+  - 現在は LINE Webhook のイベントを応答の前に処理している (#1220)。応答時間を測って移行を判断する (#1247) → BullMQ (Redis) or Cloud Tasks に差し替え
 - [ ] **課金・サブスク決済 (Stripe)**
   - プラン管理、利用量メトリクス
 - [ ] **多言語対応** (ja/en)

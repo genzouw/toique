@@ -60,7 +60,7 @@
 | ----------------------- | ------------------------------------------------------------ |
 | `CLOUDFLARE_API_TOKEN`  | Cloudflare Pages デプロイ用 API トークン (`Pages:Edit` 権限) |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare アカウント ID                                     |
-| `OPERATOR_EMAILS`       | 運営者扱いするアカウントの email (カンマ区切り)              |
+| `OPERATOR_EMAILS`       | 問い合わせの通知メールの宛先 (カンマ区切り)                  |
 | `ADMIN_USERNAME`        | 管理 UI のベーシック認証ユーザー名                           |
 
 ### 2-2. 任意 Secrets

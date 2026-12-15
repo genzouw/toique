@@ -34,14 +34,6 @@ export async function notifyContact(input: {
     return;
   }
 
-  const mailer = getMailer();
-  if (!mailer) {
-    logger.warn(
-      '[notify-contact] skipped: mailer is not configured (set RESEND_API_KEY/SMTP_HOST and MAIL_FROM)',
-    );
-    return;
-  }
-
   const subject = `[Toique お問い合わせ] ${input.subject}`;
   const text = [
     `受付ID: ${input.id}`,
@@ -58,6 +50,14 @@ export async function notifyContact(input: {
     .join('\n');
 
   try {
+    // 設定値が不正だと Mailer の生成も例外を投げるため、送信と同じ try で扱う
+    const mailer = getMailer();
+    if (!mailer) {
+      logger.warn(
+        '[notify-contact] skipped: mailer is not configured (set RESEND_API_KEY/SMTP_HOST and MAIL_FROM)',
+      );
+      return;
+    }
     await mailer.send({
       to,
       replyTo: input.email,

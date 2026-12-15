@@ -4,8 +4,8 @@ import { and, desc, eq } from 'drizzle-orm';
 import db from '../db.js';
 import { forms, lineChannels } from '../schema.js';
 import { checkQuota } from '../lib/quota.js';
-import { FormSchemaDef } from '../lib/forms/types.js';
-import { jsonBody } from '../lib/validation.js';
+import { FormSchemaInput } from '../lib/forms/types.js';
+import { idParam, jsonBody, uuidSchema } from '../lib/validation.js';
 
 // 名前・キーワードの長さの上限は、本番の既存データの最大長を確かめてから別途決める（Issue #1124）
 // name は検証だけにして、保存値は変換しない（従来どおり前後の空白を保つ）
@@ -13,7 +13,7 @@ const FORM_STATUSES = ['draft', 'published', 'archived'] as const;
 
 const formCreateBody = z.object({
   name: z.string().refine((s) => s.trim().length > 0),
-  lineChannelId: z.uuid(),
+  lineChannelId: uuidSchema,
   status: z.enum(FORM_STATUSES).optional(),
   triggerKeyword: z.string().nullable().optional(),
   // 中身は従来どおり validateSchema で検証する
@@ -47,7 +47,7 @@ const formColumns = {
 const app = new Hono();
 
 function validateSchema(schema: unknown): string | null {
-  const result = FormSchemaDef.safeParse(schema);
+  const result = FormSchemaInput.safeParse(schema);
   if (!result.success) {
     return result.error.issues
       .map((i) => i.path.join('.') + ': ' + i.message)
@@ -77,7 +77,7 @@ app.get('/', async (c) => {
   return c.json(rows);
 });
 
-app.get('/:id', async (c) => {
+app.get('/:id', idParam, async (c) => {
   const tenant = c.get('tenant');
   const id = c.req.param('id');
   const [row] = await db
@@ -92,6 +92,10 @@ app.get('/:id', async (c) => {
 app.post('/', jsonBody(formCreateBody), async (c) => {
   const tenant = c.get('tenant');
   const body = c.req.valid('json');
+
+  // 入力だけで決まる検証は、DB を読む前に行う
+  const schemaError = validateSchema(body.schema);
+  if (schemaError) return c.text(schemaError, 400);
 
   // line_channel がテナント配下かを確認
   const [channel] = await db
@@ -113,9 +117,6 @@ app.post('/', jsonBody(formCreateBody), async (c) => {
     return c.json({ error: 'フォームの作成上限に達しています', ...quota }, 403);
   }
 
-  const schemaError = validateSchema(body.schema);
-  if (schemaError) return c.text(schemaError, 400);
-
   const [created] = await db
     .insert(forms)
     .values({
@@ -132,7 +133,7 @@ app.post('/', jsonBody(formCreateBody), async (c) => {
   return c.json(created, 201);
 });
 
-app.patch('/:id', jsonBody(formPatchBody), async (c) => {
+app.patch('/:id', idParam, jsonBody(formPatchBody), async (c) => {
   const tenant = c.get('tenant');
   const id = c.req.param('id');
   const body = c.req.valid('json');
@@ -158,7 +159,7 @@ app.patch('/:id', jsonBody(formPatchBody), async (c) => {
   return c.json(updated);
 });
 
-app.delete('/:id', async (c) => {
+app.delete('/:id', idParam, async (c) => {
   const tenant = c.get('tenant');
   const id = c.req.param('id');
   await db

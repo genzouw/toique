@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
-import { isOperatorEmail, requireAuth, requireTenant } from './auth.js';
+import { requireAuth, requireTenant } from './auth.js';
 import { auth } from '../auth/better-auth.js';
 import db from '../db.js';
 
@@ -99,41 +99,6 @@ describe('requireAuth middleware', () => {
       },
     });
     expect(body.user).not.toHaveProperty('role');
-  });
-});
-
-describe('isOperatorEmail', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it('returns true if email is in OPERATOR_EMAILS', () => {
-    vi.stubEnv('OPERATOR_EMAILS', 'admin@example.com,test@example.com');
-    expect(isOperatorEmail('admin@example.com')).toBe(true);
-    expect(isOperatorEmail('test@example.com')).toBe(true);
-  });
-
-  it('is case-insensitive and trims whitespace', () => {
-    vi.stubEnv('OPERATOR_EMAILS', ' admin@EXAMPLE.com ,  test@example.com');
-    expect(isOperatorEmail('ADMIN@example.com')).toBe(true);
-    expect(isOperatorEmail('  test@example.com  ')).toBe(true);
-  });
-
-  it('returns false for unknown emails', () => {
-    vi.stubEnv('OPERATOR_EMAILS', 'admin@example.com');
-    expect(isOperatorEmail('unknown@example.com')).toBe(false);
-  });
-
-  it('returns false for null, undefined, or empty string', () => {
-    vi.stubEnv('OPERATOR_EMAILS', 'admin@example.com');
-    expect(isOperatorEmail(null)).toBe(false);
-    expect(isOperatorEmail(undefined)).toBe(false);
-    expect(isOperatorEmail('')).toBe(false);
-  });
-
-  it('handles empty OPERATOR_EMAILS gracefully', () => {
-    vi.stubEnv('OPERATOR_EMAILS', '');
-    expect(isOperatorEmail('admin@example.com')).toBe(false);
   });
 });
 

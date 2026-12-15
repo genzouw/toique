@@ -1,5 +1,6 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { api } from '../api';
+import { api, ApiError } from '../api';
+import { clearAdminAuth, setAdminAuth } from '../admin-auth';
 
 describe('API client library', () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
@@ -35,6 +36,35 @@ describe('API client library', () => {
     });
   });
 
+  describe('ApiError', () => {
+    it('keeps the status and the error field of a JSON body', async () => {
+      fetchSpy.mockResolvedValue({
+        ok: false,
+        status: 409,
+        text: () => Promise.resolve('{"error":"重複しています"}'),
+      } as Response);
+
+      const err = await api.listForms().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApiError);
+      expect(err).toMatchObject({
+        status: 409,
+        serverError: '重複しています',
+        message: 'API error: 409 {"error":"重複しています"}',
+      });
+    });
+
+    it('leaves serverError undefined for a text body', async () => {
+      fetchSpy.mockResolvedValue({
+        ok: false,
+        status: 400,
+        text: () => Promise.resolve('Bad Request'),
+      } as Response);
+
+      const err = await api.listForms().catch((e: unknown) => e);
+      expect(err).toMatchObject({ status: 400, serverError: undefined });
+    });
+  });
+
   describe('successful responses', () => {
     it('should return undefined when status is 204', async () => {
       fetchSpy.mockResolvedValue({
@@ -58,6 +88,52 @@ describe('API client library', () => {
       const result = await api.listForms();
       expect(result).toEqual(mockData);
       expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('運営者 API の Authorization ヘッダー', () => {
+    beforeEach(() => {
+      clearAdminAuth();
+      window.localStorage.clear();
+      fetchSpy.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({}),
+      } as Response);
+    });
+
+    afterEach(() => {
+      clearAdminAuth();
+      window.localStorage.clear();
+    });
+
+    function sentHeaders(): Record<string, string> {
+      const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+      return init.headers as Record<string, string>;
+    }
+
+    it('メモリに持つ資格情報を Basic 認証として付ける', async () => {
+      setAdminAuth('bWVtb3J5');
+
+      await api.getAdminMe();
+
+      expect(sentHeaders()['Authorization']).toBe('Basic bWVtb3J5');
+    });
+
+    it('localStorage に残った以前の資格情報は使わない', async () => {
+      window.localStorage.setItem('adminAuth', 'bGVnYWN5');
+
+      await api.getAdminMe();
+
+      expect(sentHeaders()).not.toHaveProperty('Authorization');
+    });
+
+    it('運営者 API 以外には資格情報を付けない', async () => {
+      setAdminAuth('bWVtb3J5');
+
+      await api.listForms();
+
+      expect(sentHeaders()).not.toHaveProperty('Authorization');
     });
   });
 

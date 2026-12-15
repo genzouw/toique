@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from 'react-router';
 import { LogOut, Inbox, Shield, Users } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { clearAdminAuth } from '../lib/admin-auth';
 import { ICON_SIZE } from '../lib/icon-size';
 import { useMobileSidebar } from '../hooks/useMobileSidebar';
 import { MobileHeader, SidebarOverlay, SidebarPanel } from './MobileSidebar';
@@ -19,7 +20,7 @@ export default function AdminLayout() {
   const { isSidebarOpen, openSidebar, closeSidebar } = useMobileSidebar();
 
   function handleSignOut() {
-    localStorage.removeItem('adminAuth');
+    clearAdminAuth();
     void navigate('/admin/login', { replace: true });
   }
 
