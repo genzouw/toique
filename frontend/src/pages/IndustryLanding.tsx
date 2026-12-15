@@ -185,7 +185,10 @@ function IndustryLandingView({ content }: { content: IndustryContent }) {
             この業界向けフォームテンプレート例
           </h2>
           <p className="mt-3 text-center text-sm text-slate-600">
-            以下はJSONスキーマの一例です。Toiqueの管理画面からそのまま登録できます。
+            以下はJSONスキーマの一例です。Toiqueの管理画面のフォーム作成画面で「JSON」タブに貼り付けて保存できます。
+            <br />
+            「トリガーキーワード」欄には「{content.triggerKeyword}
+            」を入力してください。
           </p>
           <pre className="mt-8 bg-slate-900 text-slate-100 text-xs rounded-lg p-4 overflow-x-auto">
             <code>{content.formTemplateExample}</code>
