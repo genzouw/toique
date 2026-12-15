@@ -2,7 +2,7 @@
 
 `.github/workflows/deploy.yml` を GitHub Actions 上で実行できない場合 (billing 問題・workflow disabled 等) に、ローカルマシンから同等のデプロイを再現するための手順。
 
-CI を経由しないため、対応するチェックや承認フローがスキップされる点に注意。実行前にローカルで `bun --cwd backend run test` `bun --cwd frontend run test` 等が緑であることを確認すること。
+CI を経由しないため、対応するチェックや承認フローがスキップされる点に注意。実行前にローカルで `bun run --cwd backend test` `bun run --cwd frontend test` 等が緑であることを確認すること。
 
 ## 前提条件
 
@@ -104,7 +104,7 @@ export DATABASE_URL="$(gcloud secrets versions access latest --secret=DATABASE_U
 psql "$DATABASE_URL" -c \
   'CREATE INDEX CONCURRENTLY IF NOT EXISTS "INDEX_NAME" ON "TABLE_NAME" ("COLUMN_NAME");'
 
-# 2) drizzle-kit migrate は IF NOT EXISTS により skip され、ロック発生なしで完了
+# 2) drizzle-kit migrate では IF NOT EXISTS により作成が skip される (テーブルの SHARE ロックは取るため、書き込み中のトランザクションがあれば待つ)
 (cd backend && bun install --frozen-lockfile && bunx drizzle-kit migrate)
 
 unset DATABASE_URL

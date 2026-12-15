@@ -1,5 +1,6 @@
 import { HeartPulse } from 'lucide-react';
 import type { IndustryContent } from './index';
+import { buildTemplateExample } from './template';
 
 const clinic: IndustryContent = {
   slug: 'clinic',
@@ -48,38 +49,37 @@ const clinic: IndustryContent = {
     {
       title: '施術後アフターケアの状態確認',
       description:
-        '施術から3日後・1週間後に症状変化を自動ヒアリング。経過観察の材料として活用できます。',
+        'お客様が「経過報告」などのキーワードを送ると、症状の変化を対話形式で確認できます。施術時にキーワードと報告の目安（3日後など）を伝えておけば、経過観察の材料になります。',
     },
   ],
-  formTemplateExample: JSON.stringify(
-    {
-      trigger: '予約',
-      steps: [
-        {
-          type: 'choice',
-          label: '受診区分',
-          options: ['初診', '再診'],
-        },
-        {
-          type: 'choice',
-          label: 'お困りの症状',
-          options: ['肩こり', '腰痛', '頭痛', '関節痛', 'その他'],
-        },
-        { type: 'text', label: '発症時期（例: 1週間前から）' },
-        {
-          type: 'choice',
-          label: '痛みの強さ',
-          options: ['弱い', '中程度', '強い'],
-        },
-        { type: 'text', label: '希望日時とお名前・連絡先' },
-        {
-          type: 'end',
-          message: 'ご予約を承りました。当日お待ちしております。',
-        },
-      ],
-    },
-    null,
-    2,
+  triggerKeyword: '予約',
+  formTemplateExample: buildTemplateExample(
+    [
+      {
+        field: '受診区分',
+        prompt: '受診区分を選んでください',
+        choices: ['初診', '再診'],
+      },
+      {
+        field: '症状',
+        prompt: 'お困りの症状を選んでください',
+        choices: ['肩こり', '腰痛', '頭痛', '関節痛', 'その他'],
+      },
+      {
+        field: '発症時期',
+        prompt: '発症時期を入力してください（例: 1週間前から）',
+      },
+      {
+        field: '痛みの強さ',
+        prompt: '痛みの強さを選んでください',
+        choices: ['弱い', '中程度', '強い'],
+      },
+      {
+        field: '希望日時と連絡先',
+        prompt: '希望日時とお名前・連絡先を入力してください',
+      },
+    ],
+    'ご予約を承りました。当日お待ちしております。',
   ),
   faq: [
     {

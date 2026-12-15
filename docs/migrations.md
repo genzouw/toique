@@ -1,13 +1,22 @@
 # データベースマイグレーション運用ガイド
 
 Drizzle ORM (`drizzle-kit migrate`) でのマイグレーション運用ルールをまとめる。
-特に PostgreSQL の `CREATE INDEX` / `DROP INDEX` は **テーブル排他ロック** を取るため、本番で安全に運用するためのルールを定める。
+特に PostgreSQL の `CREATE INDEX` / `DROP INDEX` は **テーブルをロックして他の操作を止める** ため、本番で安全に運用するためのルールを定める。
 
 ## 背景
 
 - `drizzle-kit migrate` はマイグレーションファイルを **1 トランザクション内** で実行する。
 - PostgreSQL の `CREATE INDEX CONCURRENTLY` / `DROP INDEX CONCURRENTLY` は **トランザクション内では実行できない** という制約がある。
-- そのため、`CREATE INDEX` をマイグレーション SQL にそのまま書くとテーブルに `AccessExclusiveLock` がかかり、本番では書き込みがブロックされる。
+- そのため、マイグレーション SQL には `CONCURRENTLY` なしで書くことになり、実行中は次のロックがテーブルにかかる。
+
+| 操作（`CONCURRENTLY` なし） | テーブルにかかるロック | 止まる操作                       |
+| :-------------------------- | :--------------------- | :------------------------------- |
+| `CREATE INDEX`              | `SHARE`                | 書き込み（読み取りは止まらない） |
+| `DROP INDEX`                | `ACCESS EXCLUSIVE`     | 読み取りと書き込み               |
+
+ロックはトランザクションの終了まで保持される。`drizzle-kit migrate` は未適用のマイグレーションをまとめて 1 トランザクションで実行するため、後続の文がすべて終わるまで解放されない。
+
+PostgreSQL の文書: [CREATE INDEX](https://www.postgresql.org/docs/18/sql-createindex.html) / [DROP INDEX](https://www.postgresql.org/docs/18/sql-dropindex.html) / [Explicit Locking](https://www.postgresql.org/docs/18/explicit-locking.html)
 
 参考: Issue #352
 
@@ -18,7 +27,7 @@ Drizzle ORM (`drizzle-kit migrate`) でのマイグレーション運用ルー�
 `drizzle-kit generate` で生成された SQL のうち、インデックス操作は以下のように手動で書き換える。
 
 ```sql
--- 生成された SQL（NG: ロック発生 + 再適用で衝突）
+-- 生成された SQL（NG: 再適用で衝突）
 CREATE INDEX "forms_tenant_id_idx" ON "forms" USING btree ("tenant_id");
 DROP INDEX "old_idx";
 
@@ -29,6 +38,8 @@ DROP INDEX IF EXISTS "old_idx";
 
 CI の `scripts/check-migrations.sh` が `IF NOT EXISTS` / `IF EXISTS` を強制チェックする。
 
+`IF NOT EXISTS` / `IF EXISTS` は再適用時の衝突を防ぐためのもので、インデックスを実際に作成・削除するときのロックは変わらない。
+
 ### 1b. マイグレーションと `meta/_journal.json` を常に一致させる
 
 `drizzle-kit migrate` は `meta/_journal.json` に登録されたエントリだけを適用する。journal に無い `.sql` は CI もデプロイも成功したまま黙って無視される。
@@ -38,7 +49,7 @@ CI の `scripts/check-migration-journal.sh` が次の 3 点を検査する（Iss
 - すべての journal エントリに対応する `*.sql` が存在する
 - `NNNN` 連番が重複していない
 
-並行 PR で `NNNN` が重複した場合は、後からマージする側の `.sql` とスナップショットを削除し、rebase 後に `bun --cwd backend run db:generate` で採番し直す。
+並行 PR で `NNNN` が重複した場合は、後からマージする側の `.sql` とスナップショットを削除し、rebase 後に `bun run --cwd backend db:generate` で採番し直す。
 
 ### 1c. `schema.ts` を変えたらマイグレーションを生成してコミットする
 
@@ -48,7 +59,7 @@ CI の `scripts/check-schema-drift.sh` が `drizzle-kit generate` を実行し�
 - 新しいマイグレーションが生成された（`db/migrations` に差分が出た）
 - 出力に `No schema changes, nothing to migrate` が含まれない
 
-失敗したら `bun --cwd backend run db:generate` を実行し、生成された `.sql`・スナップショット・`_journal.json` をコミットする。
+失敗したら `bun run --cwd backend db:generate` を実行し、生成された `.sql`・スナップショット・`_journal.json` をコミットする。
 列の改名・削除では drizzle-kit が対話で確認を求める。非 TTY の CI では `Interactive prompts require a TTY terminal` を出して何も生成しないので、ローカルのターミナルで実行して対話に答える。
 
 ### 1d. 書き込みを止める DDL・適用に失敗する DDL を Squawk で検出する
@@ -93,8 +104,10 @@ PR 作成
   ↓
 PR をマージ → CI/CD で drizzle-kit migrate
   ↓
-IF NOT EXISTS により skip され、ロックは発生しない
+IF NOT EXISTS により作成は skip される（SHARE ロックは取る）
 ```
+
+作成が skip される場合も、`CREATE INDEX IF NOT EXISTS` はテーブルの `SHARE` ロックを取る（PostgreSQL 18.7 で確認）。インデックスの構築は走らないが、そのテーブルに書き込み中のトランザクションがあれば終了を待ち、待っている間は後続の書き込みも待たされる。
 
 事前手動適用の手順は `docs/manual-deploy.md` を参照。
 

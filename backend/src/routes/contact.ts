@@ -20,8 +20,7 @@ const CATEGORIES = new Set([
 // ------------------------------------
 // 簡易レート制限 (プロセスメモリ内)
 // ------------------------------------
-// 同一IPから 1 時間に 5 件までに制限。
-// 分散環境を考慮するなら Redis 等に置き換える。
+// 同一IPから、インスタンスごとに 1 時間に 5 件までに制限。
 // 実装とその不変条件は lib/rate-limiter.ts を参照。
 const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 
@@ -119,8 +118,9 @@ app.post('/', async (c) => {
     tenantName = t?.name ?? null;
   }
 
-  // 通知は best-effort (失敗してもレスポンスには影響させない)
-  void notifyContact({
+  // Cloud Run のリクエストベースの課金では、応答の後は CPU が割り当てられないため、送信の完了を待ってから応答する。
+  // 通知は best-effort で、失敗と時間切れは notifyContact がログに残すだけにして成功を返す。
+  await notifyContact({
     id: inserted.id,
     name,
     email,

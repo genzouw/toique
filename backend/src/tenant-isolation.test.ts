@@ -170,7 +170,7 @@ const TENANT_CASES: Record<string, () => Promise<void>> = {
     const { usage } = (await res.json()) as {
       usage: Record<string, { current: number }>;
     };
-    expect(Object.values(usage).map((u) => u.current)).toEqual([1, 1, 1, 1]);
+    expect(Object.values(usage).map((u) => u.current)).toEqual([1, 1, 1]);
   },
   'GET /api/v1/submissions/export': async () => {
     const other = await send(
@@ -227,6 +227,17 @@ const TENANT_CASES: Record<string, () => Promise<void>> = {
       .from(forms)
       .where(eq(forms.id, b.formId));
     expect(rows).toHaveLength(1);
+  },
+  'PATCH /api/v1/line-channels/:id': async () => {
+    const res = await send('PATCH', `/api/v1/line-channels/${b.channelId}`, {
+      channelAccessToken: 'x',
+    });
+    expect(res.status).toBe(404);
+    const [row] = await db
+      .select({ token: lineChannels.channelAccessToken })
+      .from(lineChannels)
+      .where(eq(lineChannels.id, b.channelId));
+    expect(row).toEqual({ token: 't' });
   },
   'DELETE /api/v1/line-channels/:id': async () => {
     const res = await send('DELETE', `/api/v1/line-channels/${b.channelId}`);

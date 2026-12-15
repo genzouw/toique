@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, ne, sql, desc } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, ne, sql, desc } from 'drizzle-orm';
 import db from '../../db.js';
 import {
   forms,
@@ -11,13 +11,23 @@ import { checkQuota } from '../quota.js';
 import { isDogfoodingTenant } from '../dogfooding.js';
 import type { LineMessage } from '../line/client.js';
 import { buildStepMessages, parsePostbackData } from './messages.js';
-import { type FormStep, parseFormSchema } from './types.js';
+import { type FormStep, getStep, parseFormSchema } from './types.js';
 
 type Form = typeof forms.$inferSelect;
 type Session = typeof lineSessions.$inferSelect;
 type LineUser = typeof lineUsersTable.$inferSelect;
 
+// セッションの保持時間。startSession を呼んだとき（入力中のセッションの質問を送り直す場合を含む）と、
+// 回答でステップが進むたびに、期限をこの時間だけ先へ延ばす。
+// 期限を過ぎたセッションは findActiveSession が返さない。
 const SESSION_TTL_HOURS = 72;
+
+const FORM_CHANGED_MESSAGE =
+  'フォームの内容が変更されたため、入力を中断しました。お手数ですが、もう一度最初からお試しください。';
+
+function sessionExpiresAt(now: Date): Date {
+  return new Date(now.getTime() + SESSION_TTL_HOURS * 60 * 60 * 1000);
+}
 
 export type AdvanceInput = {
   kind: 'text' | 'postback';
@@ -31,22 +41,31 @@ export type EngineOutcome = {
 };
 
 /**
- * 指定したフォームで新規セッションを作成し、最初の step のメッセージを返す。
+ * 指定したフォームのセッションを始め、最初の step のメッセージを返す。
+ * 同じフォームの有効な入力中のセッションがあれば始め直さず、現在の step のメッセージを返す。
  */
 export async function startSession(
   lineUser: LineUser,
   form: Form,
+  now: Date = new Date(),
 ): Promise<EngineOutcome> {
   const schema = parseFormSchema(form.schema);
-  const firstStep = schema.steps[schema.startStep];
+  const firstStep = getStep(schema, schema.startStep);
   if (!firstStep) {
     throw new Error(`Form ${form.id} has no startStep "${schema.startStep}"`);
   }
 
-  const expiresAt = new Date(Date.now() + SESSION_TTL_HOURS * 60 * 60 * 1000);
+  const expiresAt = sessionExpiresAt(now);
 
-  // 既存セッション (abandoned/completed) があれば上書きするため onConflict で DO UPDATE
-  await db
+  // 有効な入力中のセッションは、ステップと回答を残す。遅れて処理されたトリガーや、入力中の行が残るフォームへの
+  // 切り替えで回答を消さないため。期限切れの行は findActiveSession が返さないので、始め直さないと再開できない
+  const resumable = and(
+    eq(lineSessions.status, 'in_progress'),
+    gt(lineSessions.expiresAt, now),
+  );
+
+  // 判定と書き込みを 1 文にまとめ、間に別の入力が割り込めないようにする
+  const [session] = await db
     .insert(lineSessions)
     .values({
       lineUserId: lineUser.id,
@@ -59,22 +78,30 @@ export async function startSession(
     .onConflictDoUpdate({
       target: [lineSessions.lineUserId, lineSessions.formId],
       set: {
-        currentStep: schema.startStep,
-        answers: {},
+        currentStep: sql`case when ${resumable} then ${lineSessions.currentStep} else ${schema.startStep} end`,
+        answers: sql`case when ${resumable} then ${lineSessions.answers} else '{}'::jsonb end`,
+        startedAt: sql`case when ${resumable} then ${lineSessions.startedAt} else now() end`,
         status: 'in_progress',
-        startedAt: sql`now()`,
         updatedAt: sql`now()`,
         expiresAt,
       },
-    });
+    })
+    .returning();
+  if (!session) throw new Error('line session upsert returned no row');
 
-  if (firstStep.type === 'end') {
-    // startStep が end のケースは異例だが、完了として扱う
-    return finalize(lineUser, form, {}, firstStep);
+  const step = getStep(schema, session.currentStep);
+  if (step?.type === 'end' && session.currentStep === schema.startStep) {
+    // startStep が end のケースは異例だが、完了として扱う。残した行のステップが startStep で、
+    // スキーマの差し替えで end になった場合もここに入り、残した回答は使わず空の回答で登録する
+    return finalize(lineUser, form, {}, step);
+  }
+  // 残したステップが、スキーマの差し替えで消えた・end になった（startStep が end になった場合は上で完了にする）
+  if (!step || step.type === 'end') {
+    return abandonForChangedForm(session);
   }
 
   return {
-    replyMessages: buildStepMessages(schema.startStep, firstStep),
+    replyMessages: buildStepMessages(session.currentStep, step),
     completed: false,
   };
 }
@@ -87,13 +114,13 @@ export async function advanceSession(
   form: Form,
   session: Session,
   input: AdvanceInput,
+  now: Date = new Date(),
 ): Promise<EngineOutcome> {
   const schema = parseFormSchema(form.schema);
-  const currentStep = schema.steps[session.currentStep];
+  const currentStep = getStep(schema, session.currentStep);
   if (!currentStep) {
-    throw new Error(
-      `Form ${form.id} lost its step "${session.currentStep}" during session`,
-    );
+    // 入力中にスキーマが差し替えられ、現在のステップが消えた
+    return abandonForChangedForm(session);
   }
 
   const answers = { ...(session.answers as Record<string, unknown>) };
@@ -161,14 +188,10 @@ export async function advanceSession(
     return { replyMessages: [], completed: true };
   }
 
-  if (!nextStepId) {
-    throw new Error(
-      `Form ${form.id} step "${session.currentStep}" has no next`,
-    );
-  }
-  const nextStep = schema.steps[nextStepId];
-  if (!nextStep) {
-    throw new Error(`Form ${form.id} has no step "${nextStepId}"`);
+  // 行き先の無い next は API の検証で弾くが、検証を足す前に保存されたフォームには残り得る
+  const nextStep = nextStepId ? getStep(schema, nextStepId) : null;
+  if (!nextStepId || !nextStep) {
+    return abandonForChangedForm(session);
   }
 
   if (nextStep.type === 'end') {
@@ -181,11 +204,27 @@ export async function advanceSession(
       currentStep: nextStepId,
       answers,
       updatedAt: sql`now()`,
+      expiresAt: sessionExpiresAt(now),
     })
     .where(eq(lineSessions.id, session.id));
 
   return {
     replyMessages: buildStepMessages(nextStepId, nextStep),
+    completed: false,
+  };
+}
+
+/**
+ * 続けられないセッションを abandoned にし、ユーザーに中断を伝える。
+ * in_progress のまま残すと、以後のメッセージのたびに同じ箇所で止まり続ける。
+ */
+async function abandonForChangedForm(session: Session): Promise<EngineOutcome> {
+  await db
+    .update(lineSessions)
+    .set({ status: 'abandoned', updatedAt: sql`now()` })
+    .where(eq(lineSessions.id, session.id));
+  return {
+    replyMessages: [{ type: 'text', text: FORM_CHANGED_MESSAGE }],
     completed: false,
   };
 }
@@ -265,12 +304,17 @@ async function finalize(
 }
 
 /**
- * LINEユーザーの in_progress セッション + 紐付く form を取得。無ければ null。
+ * LINEユーザーの入力中のセッション + 紐付く form を取得。無ければ null。
+ * 期限切れのセッションと、公開中でないフォームのセッションは返さない。
  */
-export async function findActiveSession(lineUserRowId: string): Promise<{
+export async function findActiveSession(
+  lineUserRowId: string,
+  now: Date = new Date(),
+): Promise<{
   session: Session;
   form: Form;
 } | null> {
+  // 期限切れやフォームの非公開で外れた in_progress は残るため、複数並んだときは最後に動いたものを選ぶ
   const rows = await db
     .select({ session: lineSessions, form: forms })
     .from(lineSessions)
@@ -279,8 +323,11 @@ export async function findActiveSession(lineUserRowId: string): Promise<{
       and(
         eq(lineSessions.lineUserId, lineUserRowId),
         eq(lineSessions.status, 'in_progress'),
+        gt(lineSessions.expiresAt, now),
+        eq(forms.status, 'published'),
       ),
     )
+    .orderBy(desc(lineSessions.updatedAt), desc(lineSessions.id))
     .limit(1);
   return rows[0] ?? null;
 }

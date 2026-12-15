@@ -27,8 +27,8 @@
 
 ## セルフチェック
 
-- [ ] `bun --cwd backend run lint` / `bun --cwd frontend run lint` がパスする
-- [ ] `bun --cwd backend run typecheck` / `bun --cwd frontend run typecheck` がパスする
+- [ ] `bun run --cwd backend lint` / `bun run --cwd frontend lint` がパスする
+- [ ] `bun run --cwd backend typecheck` / `bun run --cwd frontend typecheck` がパスする
 - [ ] 破壊的変更がある場合、README または docs を更新した
 - [ ] DB マイグレーションがある場合、ロールバック手順を確認した
 - [ ] インデックス変更を含む場合、`CREATE INDEX` / `DROP INDEX` を `IF (NOT) EXISTS` で冪等化し、必要なら本番に CONCURRENTLY で先行適用した（`docs/migrations.md`）

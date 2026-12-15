@@ -2,11 +2,16 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, it, expect, vi } from 'vitest';
 import FormEdit from './FormEdit';
+import { api, ApiError } from '../lib/api';
+import { INDUSTRIES } from '../lib/industries';
 
-vi.mock('../lib/api', () => ({
+// ApiError は本物を使い、画面が instanceof で判定できるようにする
+vi.mock('../lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/api')>()),
   api: {
     listChannels: vi.fn().mockResolvedValue([]),
     getForm: vi.fn(),
+    createForm: vi.fn().mockResolvedValue({ id: 'form-1' }),
   },
 }));
 
@@ -66,4 +71,162 @@ describe('FormEdit', () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it.each([
+    {
+      where: 'startStep',
+      schema: {
+        startStep: 'constructor',
+        steps: { done: { type: 'end', thanks: 't' } },
+      },
+      message: 'startStep "constructor" が steps に存在しません',
+    },
+    {
+      where: 'text の next',
+      schema: {
+        startStep: 'q1',
+        steps: {
+          q1: { type: 'text', prompt: 'p', field: 'f', next: 'constructor' },
+          done: { type: 'end', thanks: 't' },
+        },
+      },
+      message: 'ステップ "q1" の next "constructor" が steps に存在しません',
+    },
+    {
+      where: 'choice の next',
+      schema: {
+        startStep: 'q1',
+        steps: {
+          q1: {
+            type: 'choice',
+            prompt: 'p',
+            field: 'f',
+            choices: [{ label: 'A', value: 'a', next: 'constructor' }],
+          },
+          done: { type: 'end', thanks: 't' },
+        },
+      },
+      message:
+        'ステップ "q1" の選択肢 "A" の next "constructor" が steps に存在しません',
+    },
+  ])(
+    '$where に継承したプロパティ名を書いたスキーマは保存前に弾く',
+    async ({ schema, message }) => {
+      vi.mocked(api.listChannels).mockResolvedValueOnce([
+        { id: 'ch-1', displayName: 'チャネル' } as Awaited<
+          ReturnType<typeof api.listChannels>
+        >[number],
+      ]);
+      render(
+        <MemoryRouter>
+          <FormEdit />
+        </MemoryRouter>,
+      );
+      await screen.findByText('新規フォーム');
+
+      fireEvent.change(screen.getByLabelText('表示名'), {
+        target: { value: 'テスト' },
+      });
+      fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+      fireEvent.change(
+        screen.getByRole('textbox', { name: 'JSON schema editor' }),
+        { target: { value: JSON.stringify(schema) } },
+      );
+      fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+      expect(
+        await screen.findByText(`スキーマ検証エラー: ${message}`),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    {
+      name: '作成上限の 403 は API の文言だけを表示する',
+      status: 403,
+      error: 'フォームの作成上限に達しています',
+      message: 'フォームの作成上限に達しています',
+    },
+    {
+      name: '500 は従来どおりステータスと本文を表示する',
+      status: 500,
+      error: 'Internal Server Error',
+      message: 'API error: 500 {"error":"Internal Server Error"}',
+    },
+  ])('$name', async ({ status, error, message }) => {
+    vi.mocked(api.listChannels).mockResolvedValueOnce([
+      { id: 'ch-1', displayName: 'チャネル' } as Awaited<
+        ReturnType<typeof api.listChannels>
+      >[number],
+    ]);
+    vi.mocked(api.createForm).mockRejectedValueOnce(
+      new ApiError(status, JSON.stringify({ error })),
+    );
+    render(
+      <MemoryRouter>
+        <FormEdit />
+      </MemoryRouter>,
+    );
+    await screen.findByText('新規フォーム');
+
+    fireEvent.change(screen.getByLabelText('表示名'), {
+      target: { value: 'テスト' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole('alert').textContent).toBe(message);
+  });
+
+  it.each(INDUSTRIES)(
+    '$slug のテンプレート例は JSON タブに貼り付けて保存できる',
+    async ({ formTemplateExample, triggerKeyword }) => {
+      vi.mocked(api.createForm).mockClear();
+      vi.mocked(api.listChannels).mockResolvedValueOnce([
+        { id: 'ch-1', displayName: 'チャネル' } as Awaited<
+          ReturnType<typeof api.listChannels>
+        >[number],
+      ]);
+      render(
+        <MemoryRouter>
+          <FormEdit />
+        </MemoryRouter>,
+      );
+      await screen.findByText('新規フォーム');
+
+      fireEvent.change(screen.getByLabelText('表示名'), {
+        target: { value: 'テスト' },
+      });
+      fireEvent.change(screen.getByLabelText('トリガーキーワード'), {
+        target: { value: triggerKeyword },
+      });
+      fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+      fireEvent.change(
+        screen.getByRole('textbox', { name: 'JSON schema editor' }),
+        { target: { value: formTemplateExample } },
+      );
+      fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+      await vi.waitFor(() =>
+        expect(api.createForm).toHaveBeenCalledWith(
+          expect.objectContaining({
+            triggerKeyword,
+            schema: JSON.parse(formTemplateExample),
+          }),
+        ),
+      );
+
+      // 選択肢の上限は管理画面では検査せず、サーバー (backend/src/lib/forms/types.ts の
+      // ChoiceStepSchema) が保存を拒否する
+      const { steps } = JSON.parse(formTemplateExample) as {
+        steps: Record<string, { choices?: { label: string }[] }>;
+      };
+      for (const { choices = [] } of Object.values(steps)) {
+        expect(choices.length).toBeLessThanOrEqual(13);
+        for (const { label } of choices) {
+          expect(label.length).toBeLessThanOrEqual(20);
+        }
+      }
+    },
+  );
 });

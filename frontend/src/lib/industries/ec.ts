@@ -1,5 +1,6 @@
 import { Package } from 'lucide-react';
 import type { IndustryContent } from './index';
+import { buildTemplateExample } from './template';
 
 const ec: IndustryContent = {
   slug: 'ec',
@@ -48,34 +49,33 @@ const ec: IndustryContent = {
     {
       title: '商品レビュー・改善アンケート',
       description:
-        '購入後一定期間後に自動送信。回答を商品改善やレビュー投稿促進に活用できます。',
+        'お客様が「アンケート」などのキーワードを送ると、対話形式で感想を聞けます。同梱物などでキーワードを案内し、回答を商品改善やレビュー投稿促進に活用できます。',
     },
   ],
-  formTemplateExample: JSON.stringify(
-    {
-      trigger: '問い合わせ',
-      steps: [
-        {
-          type: 'choice',
-          label: 'お問い合わせ種別',
-          options: ['返品希望', '交換希望', '配送トラブル', 'その他'],
-        },
-        { type: 'text', label: '注文番号（例: ORD-2026-0001）' },
-        { type: 'text', label: '状況・ご要望の詳細' },
-        {
-          type: 'choice',
-          label: '商品の写真',
-          options: ['後ほど追加で送る', '必要ない'],
-        },
-        { type: 'text', label: 'お名前と折り返し連絡先' },
-        {
-          type: 'end',
-          message: 'お問い合わせを受け付けました。2営業日以内にご連絡します。',
-        },
-      ],
-    },
-    null,
-    2,
+  triggerKeyword: '問い合わせ',
+  formTemplateExample: buildTemplateExample(
+    [
+      {
+        field: 'お問い合わせ種別',
+        prompt: 'お問い合わせ種別を選んでください',
+        choices: ['返品希望', '交換希望', '配送トラブル', 'その他'],
+      },
+      {
+        field: '注文番号',
+        prompt: '注文番号を入力してください（例: ORD-2026-0001）',
+      },
+      { field: '詳細', prompt: '状況・ご要望の詳細を入力してください' },
+      {
+        field: '商品の写真',
+        prompt: '商品の写真を追加で送りますか？',
+        choices: ['後ほど追加で送る', '必要ない'],
+      },
+      {
+        field: 'お名前と連絡先',
+        prompt: 'お名前と折り返し連絡先を入力してください',
+      },
+    ],
+    'お問い合わせを受け付けました。2営業日以内にご連絡します。',
   ),
   faq: [
     {

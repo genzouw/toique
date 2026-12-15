@@ -3,7 +3,8 @@ import { inspect } from 'node:util';
 import { DrizzleQueryError } from 'drizzle-orm';
 import postgres from 'postgres';
 import app from './line.js';
-import * as eventHandler from '../../lib/line/event-handler.js';
+import { handleLineEvent } from '../../lib/line/event-handler.js';
+import { logger } from '../../lib/logger.js';
 import { Hono } from 'hono';
 
 // Mock dependencies
@@ -22,6 +23,37 @@ vi.mock('../../lib/line/event-handler.js', () => ({
   handleLineEvent: vi.fn(),
 }));
 
+const handleLineEventMock = vi.mocked(handleLineEvent);
+
+function replyTokenOf(event: unknown): string | undefined {
+  return (event as { replyToken?: string }).replyToken;
+}
+
+async function postEvents(
+  events: Array<{
+    replyToken: string;
+    type?: string;
+    webhookEventId?: string;
+    deliveryContext?: { isRedelivery: boolean };
+  }>,
+): Promise<Response> {
+  const body = JSON.stringify({ destination: 'Utest', events });
+  // ルーターが :channelId を受け取れるよう、ラッパーの Hono アプリにマウントする
+  const testApp = new Hono();
+  // rawBody は本来 lineSignature が設定するが、モックしているためここで設定する
+  testApp.use('*', async (c, next) => {
+    c.set('rawBody' as never, body);
+    await next();
+  });
+  testApp.route('/webhooks/line', app);
+
+  return testApp.request('/webhooks/line/test-channel', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body,
+  });
+}
+
 describe('Line Webhook Route', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -31,60 +63,123 @@ describe('Line Webhook Route', () => {
     vi.restoreAllMocks();
   });
 
-  it('processes multiple events sequentially', async () => {
-    const handleLineEventSpy = vi.spyOn(eventHandler, 'handleLineEvent');
-
-    // Simulate async processing
-    let resolveFirstEvent!: (value: unknown) => void;
-    const firstEventPromise = new Promise((resolve) => {
-      resolveFirstEvent = resolve;
+  it('responds only after every event has been handled', async () => {
+    const handled: string[] = [];
+    handleLineEventMock.mockImplementation(async (_channel, event) => {
+      // 応答の後に処理を回す実装では、このタイマーが応答より後に発火する
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      handled.push(replyTokenOf(event) ?? '');
     });
 
-    handleLineEventSpy.mockImplementation(async (channel, event) => {
-      if ((event as { replyToken?: string }).replyToken === 'token-1') {
-        await firstEventPromise;
-      }
-      return Promise.resolve();
-    });
-
-    // Create a wrapper Hono app because the router needs the param
-    const testApp = new Hono();
-    // Simulate setting rawBody which is done by lineSignature in reality, but we mocked it
-    testApp.use('*', async (c, next) => {
-      c.set(
-        'rawBody' as never,
-        JSON.stringify({
-          destination: 'Utest',
-          events: [{ replyToken: 'token-1' }, { replyToken: 'token-2' }],
-        }),
-      );
-      await next();
-    });
-    testApp.route('/webhooks/line', app);
-
-    const res = await testApp.request('/webhooks/line/test-channel', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        destination: 'Utest',
-        events: [{ replyToken: 'token-1' }, { replyToken: 'token-2' }],
-      }),
-    });
+    const res = await postEvents([
+      { replyToken: 'token-1' },
+      { replyToken: 'token-2' },
+    ]);
 
     expect(res.status).toBe(200);
+    expect(handled).toEqual(['token-1', 'token-2']);
+  });
 
-    // 直列処理のため、ブロック中は1回しか呼ばれない
-    await vi.waitFor(() => {
-      expect(handleLineEventSpy).toHaveBeenCalledTimes(1);
+  it('handles events sequentially and holds the response until they finish', async () => {
+    let releaseFirstEvent!: () => void;
+    const firstEventBlocked = new Promise<void>((resolve) => {
+      releaseFirstEvent = resolve;
+    });
+    handleLineEventMock.mockImplementation(async (_channel, event) => {
+      if (replyTokenOf(event) === 'token-1') {
+        await firstEventBlocked;
+      }
     });
 
-    // The second event should NOT have started processing because the first one is blocked
-    expect(handleLineEventSpy).toHaveBeenCalledTimes(1);
+    let responded = false;
+    const resPromise = postEvents([
+      { replyToken: 'token-1' },
+      { replyToken: 'token-2' },
+    ]).then((res) => {
+      responded = true;
+      return res;
+    });
 
-    resolveFirstEvent(undefined); // 1件目のブロックを解除
-    await vi.waitFor(() => expect(handleLineEventSpy).toHaveBeenCalledTimes(2)); // 解除後に2回目まで進む
+    await vi.waitFor(() =>
+      expect(handleLineEventMock).toHaveBeenCalledTimes(1),
+    );
+    // 1 件目が終わるまでは、2 件目に進まず応答も返さない
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(handleLineEventMock).toHaveBeenCalledTimes(1);
+    expect(responded).toBe(false);
+
+    releaseFirstEvent();
+    const res = await resPromise;
+
+    expect(res.status).toBe(200);
+    expect(handleLineEventMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('logs a failed event, handles the rest, and still responds 200', async () => {
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    const handled: string[] = [];
+    handleLineEventMock.mockImplementation(async (_channel, event) => {
+      const replyToken = replyTokenOf(event) ?? '';
+      if (replyToken === 'token-1') {
+        throw new Error('handler failed');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      handled.push(replyToken);
+    });
+
+    const res = await postEvents([
+      { replyToken: 'token-1' },
+      { replyToken: 'token-2' },
+    ]);
+
+    expect(res.status).toBe(200);
+    expect(handled).toEqual(['token-2']);
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[line-webhook] event handling failed',
+      expect.any(Error),
+    );
+  });
+
+  it('skips a redelivered event, logs it, and handles the rest', async () => {
+    const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+
+    const res = await postEvents([
+      {
+        replyToken: 'token-1',
+        type: 'message',
+        webhookEventId: 'event-1',
+        deliveryContext: { isRedelivery: true },
+      },
+      { replyToken: 'token-2', deliveryContext: { isRedelivery: false } },
+    ]);
+
+    expect(res.status).toBe(200);
+    expect(
+      handleLineEventMock.mock.calls.map(([, event]) => replyTokenOf(event)),
+    ).toEqual(['token-2']);
+    expect(warnSpy).toHaveBeenCalledWith(
+      '[line-webhook] skipped redelivered event',
+      '{"channelId":"test-channel","webhookEventId":"event-1","type":"message"}',
+    );
+  });
+
+  it('handles a redelivered unsend event', async () => {
+    const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+
+    const res = await postEvents([
+      {
+        replyToken: 'token-1',
+        type: 'unsend',
+        webhookEventId: 'event-1',
+        deliveryContext: { isRedelivery: true },
+      },
+    ]);
+
+    expect(res.status).toBe(200);
+    expect(
+      handleLineEventMock.mock.calls.map(([, event]) => replyTokenOf(event)),
+    ).toEqual(['token-1']);
+    expect(warnSpy).not.toHaveBeenCalled();
   });
 
   it('logs a failed query in event handling without its parameter values', async () => {

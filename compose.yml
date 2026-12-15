@@ -24,7 +24,7 @@ services:
   # ローカル開発用 SMTP サーバ (受信専用) + Web UI でメール内容を確認
   # Web UI: http://localhost:8025
   mailpit:
-    image: axllent/mailpit:latest@sha256:e8e223dffcee725fc0e54371980e4c640a8994bcc38426a381f71988ef0749ec
+    image: axllent/mailpit:latest@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     ports:
       - '8025:8025' # Web UI
       - '1025:1025' # SMTP
@@ -70,7 +70,7 @@ services:
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_dummy}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-whsec_dummy}
       STRIPE_PRO_PRICE_ID: ${STRIPE_PRO_PRICE_ID:-price_dummy}
-      # 運営者エリアを使う場合はここに自分のメールを入れる
+      # 問い合わせの新着を通知するメールの宛先 (カンマ区切り)。運営者エリアへのログインには使わない
       OPERATOR_EMAILS: ${OPERATOR_EMAILS:-}
       # Stripe 課金なしで Pro 相当として扱う dogfooding 用 email (カンマ区切り)。
       # 未設定なら dogfooding 機能は無効。本番値は GH Actions Secrets で管理する。
@@ -91,6 +91,8 @@ services:
     volumes:
       - ./backend/src:/app/src
       - ./db/migrations:/migrations
+      # テストが backup の SQL を読む (/app/src から ../../backup で参照する)。
+      - ./backup/erase-unsent-messages.sql:/backup/erase-unsent-messages.sql:ro
     depends_on:
       db:
         condition: service_healthy
@@ -111,6 +113,8 @@ services:
     volumes:
       - ./frontend/src:/app/src
       - ./frontend/vite.config.ts:/app/vite.config.ts
+      # テストが料金と上限の表示の突き合わせに読む (/app/src から ../../backend で参照する)。
+      - ./backend/src/lib/plan-config.ts:/backend/src/lib/plan-config.ts:ro
     depends_on:
       - backend
 

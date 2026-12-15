@@ -1,5 +1,6 @@
 import { Utensils } from 'lucide-react';
 import type { IndustryContent } from './index';
+import { buildTemplateExample } from './template';
 
 const restaurant: IndustryContent = {
   slug: 'restaurant',
@@ -48,36 +49,35 @@ const restaurant: IndustryContent = {
     {
       title: '来店アンケート・リピーター施策',
       description:
-        '食後の感想を対話形式でヒアリング。回答者に次回使えるクーポンを配信する運用もできます。',
+        '食後の感想を対話形式でヒアリング。回答完了の返信メッセージで、次回使えるクーポンコードを案内できます。利用回数や有効期限の管理は店舗側で行います。',
     },
   ],
-  formTemplateExample: JSON.stringify(
-    {
-      trigger: 'テイクアウト',
-      steps: [
-        {
-          type: 'choice',
-          label: 'カテゴリ',
-          options: ['お弁当', 'ドリンク', 'デザート'],
-        },
-        { type: 'text', label: '商品名と個数（例: 唐揚げ弁当 2個）' },
-        { type: 'text', label: '受取希望時間' },
-        {
-          type: 'choice',
-          label: 'お支払い方法',
-          options: ['店頭現金', '店頭カード', 'PayPay'],
-        },
-        { type: 'end', message: 'ご注文ありがとうございます。' },
-      ],
-    },
-    null,
-    2,
+  triggerKeyword: 'テイクアウト',
+  formTemplateExample: buildTemplateExample(
+    [
+      {
+        field: 'カテゴリ',
+        prompt: 'カテゴリを選んでください',
+        choices: ['お弁当', 'ドリンク', 'デザート'],
+      },
+      {
+        field: '商品名と個数',
+        prompt: '商品名と個数を入力してください（例: 唐揚げ弁当 2個）',
+      },
+      { field: '受取希望時間', prompt: '受取希望時間を入力してください' },
+      {
+        field: 'お支払い方法',
+        prompt: 'お支払い方法を選んでください',
+        choices: ['店頭現金', '店頭カード', 'PayPay'],
+      },
+    ],
+    'ご注文ありがとうございます。',
   ),
   faq: [
     {
       question: '注文締切時間は設定できますか？',
       answer:
-        'フォームの受付時間を営業時間や仕込み開始前までに制限できます。締切後は自動で「受付終了」メッセージを返せます。',
+        '締切時刻を設定して受付を自動で止める機能はありません。締切時刻は最初の質問文で案内できます。受付を止めるときは、管理画面でフォームを下書きかアーカイブに手動で切り替えてください。切り替えている間はキーワードを送ってもフォームが始まらず、「受付終了」の返信もされません。入力途中の回答は切り替えても消えず、最後の回答から72時間以内に公開へ戻すと続きから再開します。最初からやり直してもらうときは「キャンセル」と送るよう案内してください。',
     },
     {
       question: '支払いはLINE上で完結できますか？',

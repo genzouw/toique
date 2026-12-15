@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router';
 import { ChevronLeft, Trash2 } from 'lucide-react';
-import { api, type Form, type LineChannel } from '../lib/api';
+import { api, ApiError, type Form, type LineChannel } from '../lib/api';
 import FormSchemaBuilder from '../components/FormSchemaBuilder';
 import { ICON_SIZE } from '../lib/icon-size';
 import LoadingButton from '../components/LoadingButton';
@@ -61,7 +61,10 @@ function validateSchema(schema: Record<string, unknown>): string | null {
     return 'steps オブジェクトが必要です';
   }
   const steps = schema.steps as Record<string, Record<string, unknown>>;
-  if (!(schema.startStep in steps)) {
+  // in では 'constructor' などの継承したプロパティ名も存在するとみなすため、steps 自身のキーだけを見る
+  const hasStep = (stepId: unknown) =>
+    typeof stepId === 'string' && Object.hasOwn(steps, stepId);
+  if (!hasStep(schema.startStep)) {
     return `startStep "${schema.startStep}" が steps に存在しません`;
   }
 
@@ -76,7 +79,7 @@ function validateSchema(schema: Record<string, unknown>): string | null {
     } else if (step.type === 'text') {
       if (!step.prompt) return `ステップ "${id}" に prompt が必要です`;
       if (!step.field) return `ステップ "${id}" に field が必要です`;
-      if (!step.next || !((step.next as string) in steps)) {
+      if (!step.next || !hasStep(step.next)) {
         return `ステップ "${id}" の next "${step.next}" が steps に存在しません`;
       }
     } else if (step.type === 'choice') {
@@ -87,7 +90,7 @@ function validateSchema(schema: Record<string, unknown>): string | null {
       }
       for (const c of step.choices as Array<Record<string, string>>) {
         if (!c.label) return `ステップ "${id}" の選択肢に label が必要です`;
-        if (!c.next || !(c.next in steps)) {
+        if (!c.next || !hasStep(c.next)) {
           return `ステップ "${id}" の選択肢 "${c.label}" の next "${c.next}" が steps に存在しません`;
         }
       }
@@ -97,6 +100,15 @@ function validateSchema(schema: Record<string, unknown>): string | null {
   }
   if (!hasEnd) return 'end タイプのステップが必要です';
   return null;
+}
+
+/** 保存に失敗したときに画面へ表示する文言 */
+function toSaveErrorMessage(e: unknown): string {
+  // 403 はプランの作成上限。利用者が直せる失敗なので、API の文言をそのまま見せる
+  if (e instanceof ApiError && e.status === 403 && e.serverError) {
+    return e.serverError;
+  }
+  return (e as Error).message;
 }
 
 export default function FormEdit() {
@@ -267,7 +279,7 @@ export default function FormEdit() {
         setForm((prev) => (prev ? { ...prev, name, status } : prev));
       }
     } catch (e) {
-      setError((e as Error).message);
+      setError(toSaveErrorMessage(e));
     } finally {
       setSaving(false);
     }

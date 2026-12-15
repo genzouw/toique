@@ -316,8 +316,9 @@ graph TD
             </li>
             <li>
               <strong>トリガーキーワード</strong>:
-              LINEユーザーがこの語句を送ったらフォームを起動（例:{' '}
-              <code className="text-xs">査定</code>）
+              LINEユーザーがこの語句を含むメッセージを送ったらフォームを起動（例:{' '}
+              <code className="text-xs">査定</code>
+              ）。複数のフォームが一致する場合は、キーワードが長いフォームを優先します。短い語は、意図せずフォームが始まる原因になります
             </li>
             <li>
               <strong>スキーマ (JSON)</strong>: 質問フロー定義
@@ -436,6 +437,10 @@ graph TD
           <ul className="list-disc pl-5 space-y-1">
             <li>message / follow / unfollow / postback イベント</li>
             <li>テキスト・画像・動画などの種別情報</li>
+            <li>
+              利用者が LINE
+              で送信を取り消したメッセージは本文が消え、「送信が取り消されました」と表示されます
+            </li>
           </ul>
         </Section>
 
@@ -457,7 +462,7 @@ graph TD
               <dd className="text-sm mt-1">
                 フォームのステータスが{' '}
                 <code className="text-xs">published</code>{' '}
-                になっているか、キーワードが完全一致するか確認してください。
+                になっているか、メッセージにキーワードが含まれているか確認してください（大文字と小文字、全角と半角は区別します）。別のフォームが始まる場合は、そのフォームのキーワードもメッセージに含まれていないか確認してください。
               </dd>
             </div>
             <div>
