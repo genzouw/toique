@@ -14,6 +14,21 @@ const lineChannelCreateBody = z.object({
   displayName: z.string().min(1),
 });
 
+// 再発行した認証情報の差し替え用。省略した項目は変更しない。
+// channelId は Webhook URL の一部なので変更させない。
+const lineChannelCredentialsBody = z
+  .object({
+    channelSecret: z.string().min(1).optional(),
+    channelAccessToken: z.string().min(1).optional(),
+  })
+  .refine(
+    (v) => v.channelSecret !== undefined || v.channelAccessToken !== undefined,
+    {
+      path: ['body'],
+      message: 'channelSecret か channelAccessToken のどちらかが必要です',
+    },
+  );
+
 const app = new Hono();
 
 const safeChannelColumns = {
@@ -67,6 +82,24 @@ app.post('/', jsonBody(lineChannelCreateBody), async (c) => {
   }
 
   return c.json(created, 201);
+});
+
+app.patch('/:id', idParam, jsonBody(lineChannelCredentialsBody), async (c) => {
+  const tenant = c.get('tenant');
+  const id = c.req.param('id');
+  const body = c.req.valid('json');
+
+  const [updated] = await db
+    .update(lineChannels)
+    .set({
+      channelSecret: body.channelSecret,
+      channelAccessToken: body.channelAccessToken,
+    })
+    .where(and(eq(lineChannels.id, id), eq(lineChannels.tenantId, tenant.id)))
+    .returning(safeChannelColumns);
+  if (!updated) return c.notFound();
+
+  return c.json(updated);
 });
 
 app.delete('/:id', idParam, async (c) => {
