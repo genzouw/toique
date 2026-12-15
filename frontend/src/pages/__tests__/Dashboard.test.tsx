@@ -34,7 +34,6 @@ describe('Dashboard の契約の導線', () => {
           lineChannels: resource,
           forms: resource,
           submissionsPerMonth: resource,
-          members: resource,
         },
       });
 
