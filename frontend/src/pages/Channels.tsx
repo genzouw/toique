@@ -149,8 +149,12 @@ function ChannelForm({
       });
       await onCreated();
     } catch (err) {
-      // 409 は channelId の重複。利用者が直せる失敗なので、API の文言をそのまま見せる
-      if (err instanceof ApiError && err.status === 409 && err.serverError) {
+      // 403 はプランの登録上限、409 は channelId の重複。利用者が直せる失敗なので、API の文言をそのまま見せる
+      if (
+        err instanceof ApiError &&
+        (err.status === 403 || err.status === 409) &&
+        err.serverError
+      ) {
         onError(err.serverError);
       } else {
         onError((err as Error).message);

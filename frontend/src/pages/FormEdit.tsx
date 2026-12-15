@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router';
 import { ChevronLeft, Trash2 } from 'lucide-react';
-import { api, type Form, type LineChannel } from '../lib/api';
+import { api, ApiError, type Form, type LineChannel } from '../lib/api';
 import FormSchemaBuilder from '../components/FormSchemaBuilder';
 import { ICON_SIZE } from '../lib/icon-size';
 import LoadingButton from '../components/LoadingButton';
@@ -270,7 +270,12 @@ export default function FormEdit() {
         setForm((prev) => (prev ? { ...prev, name, status } : prev));
       }
     } catch (e) {
-      setError((e as Error).message);
+      // 403 はプランの作成上限。利用者が直せる失敗なので、API の文言をそのまま見せる
+      if (e instanceof ApiError && e.status === 403 && e.serverError) {
+        setError(e.serverError);
+      } else {
+        setError((e as Error).message);
+      }
     } finally {
       setSaving(false);
     }
