@@ -142,6 +142,9 @@ jobs:
         run: bun test scripts/backup.test.mjs
       - name: Run evaluate-workflow-health.mjs regression test
         run: bun test scripts/evaluate-workflow-health.test.mjs
+      # pre-push のテストは、秘密の内容を本物の gitleaks が検出することを確かめる
+      - name: Setup gitleaks
+        uses: genzouw/ci-workflows/.github/actions/setup-gitleaks@8769c28e03093662f2012c863156180f08d80f5a # genzouw/ci-workflows#14 (8.30.1)
       - name: Run .husky/pre-push regression test
         run: bun test scripts/lib/pre-push.test.mjs
 
@@ -229,7 +232,7 @@ jobs:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
     services:
       postgres:
-        image: postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
+        image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
         env:
           POSTGRES_USER: toique
           POSTGRES_PASSWORD: toique

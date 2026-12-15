@@ -12,13 +12,11 @@ describe('plan-config', () => {
       lineChannels: 1,
       forms: 3,
       submissionsPerMonth: 100,
-      members: 1,
     });
     expect(PLAN_LIMITS.pro).toEqual({
       lineChannels: 5,
       forms: -1,
       submissionsPerMonth: 3000,
-      members: 5,
     });
   });
 
