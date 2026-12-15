@@ -114,7 +114,7 @@ export async function startSession(
   }
   // 残したステップが、スキーマの差し替えで消えた・end になった（startStep が end になった場合は上で完了にする）
   if (!step || step.type === 'end') {
-    return abandonForChangedForm(session);
+    return abandonForChangedForm(lineUser, form, session);
   }
 
   return {
@@ -193,7 +193,7 @@ export async function advanceSession(
   const currentStep = getStep(schema, session.currentStep);
   if (!currentStep) {
     // 入力中にスキーマが差し替えられ、現在のステップが消えた
-    return abandonForChangedForm(session);
+    return abandonForChangedForm(lineUser, form, session);
   }
   if (currentStep.type === 'end') {
     // end ステップでの入力は何もしない
@@ -218,7 +218,7 @@ export async function advanceSession(
   // 行き先の無い next は API の検証で弾くが、検証を足す前に保存されたフォームには残り得る
   const nextStep = nextStepId ? getStep(schema, nextStepId) : null;
   if (!nextStepId || !nextStep) {
-    return abandonForChangedForm(session);
+    return abandonForChangedForm(lineUser, form, session);
   }
 
   if (nextStep.type === 'end') {
@@ -269,12 +269,28 @@ function sessionAtStep(lineUser: LineUser, form: Form, expectedStep: string) {
 /**
  * 続けられないセッションを abandoned にし、ユーザーに中断を伝える。
  * in_progress のまま残すと、以後のメッセージのたびに同じ箇所で止まり続ける。
+ * 読んだ時点のステップのまま in_progress で残っている場合だけ更新する。並行した別の入力が先に確定・中断・前進
+ * させていれば 0 行になり、completed を abandoned で上書きせず、中断の文言も返さない。
  */
-async function abandonForChangedForm(session: Session): Promise<EngineOutcome> {
-  await db
+async function abandonForChangedForm(
+  lineUser: LineUser,
+  form: Form,
+  session: Session,
+): Promise<EngineOutcome> {
+  const abandoned = await db
     .update(lineSessions)
     .set({ status: 'abandoned', updatedAt: sql`now()` })
-    .where(eq(lineSessions.id, session.id));
+    .where(
+      and(
+        eq(lineSessions.id, session.id),
+        eq(lineSessions.status, 'in_progress'),
+        eq(lineSessions.currentStep, session.currentStep),
+      ),
+    )
+    .returning({ id: lineSessions.id });
+  if (abandoned.length === 0) {
+    return superseded(lineUser, form, session.currentStep);
+  }
   return {
     replyMessages: [{ type: 'text', text: FORM_CHANGED_MESSAGE }],
     completed: false,

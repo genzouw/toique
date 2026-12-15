@@ -724,5 +724,43 @@ describe('forms engine', () => {
         .where(eq(submissions.formId, formId));
       expect(subs).toHaveLength(0);
     });
+
+    it('並行した入力が先にセッションを確定していれば、completed を上書きせず返信しない', async () => {
+      const { lineUser, form, session } = await startOnOriginalSchema();
+      await advanceSession(lineUser, form, session, {
+        kind: 'postback',
+        postbackData: encodePostbackData('category', 'watch'),
+      });
+      // 変更後の定義を読んだ入力が、まだ brand にいるセッションを読む
+      const stale = (await findActiveSession(lineUserRowId))!.session;
+      // その間に、変更前の定義を読んだ別の入力がセッションを確定する
+      await advanceSession(lineUser, form, stale, {
+        kind: 'text',
+        text: 'ロレックス',
+      });
+      const changed = {
+        ...form,
+        schema: {
+          startStep: 'category',
+          steps: {
+            category: sampleSchema.steps.category,
+            complete: sampleSchema.steps.complete,
+          },
+        },
+      };
+      const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
+
+      const r = await advanceSession(lineUser, changed, stale, {
+        kind: 'text',
+        text: 'オメガ',
+      });
+
+      expect(r).toEqual({ replyMessages: [], completed: false });
+      expect(await sessionStatus()).toBe('completed');
+      expect(info).toHaveBeenCalledWith(
+        '[forms] skipped input superseded by a concurrent input',
+        { lineUserId: lineUserRowId, formId, expectedStep: 'brand' },
+      );
+    });
   });
 });
