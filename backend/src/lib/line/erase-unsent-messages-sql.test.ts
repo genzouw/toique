@@ -146,6 +146,7 @@ describe('backup/erase-unsent-messages.sql', () => {
     const byHandler = await insertMessage(otherChannel.id, messageId);
     await handleLineEvent(otherChannel, {
       type: 'unsend',
+      webhookEventId: `wh-${randomUUID()}`,
       source: { type: 'user', userId: `U-${randomUUID()}` },
       timestamp: UNSENT_AT.getTime(),
       unsend: { messageId },
