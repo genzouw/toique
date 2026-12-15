@@ -31,7 +31,7 @@ const PLANS = [
     name: 'Pro',
     price: formatPriceWithSymbol(PLAN_PRICES.pro),
     period: '/ 月',
-    description: '複数店舗・チームで運用する方に',
+    description: '複数店舗・複数のLINE公式アカウントで運用する方に',
     cta: 'Pro プランを始める',
     ctaTo: '/signup',
     highlight: true,
@@ -40,7 +40,7 @@ const PLANS = [
       { label: 'フォーム数', value: '無制限' },
       { label: '回答受信数 / 月', value: '3,000件' },
       { label: 'CSVエクスポート', value: '可' },
-      { label: 'メンバー数', value: '5' },
+      { label: 'メンバー数', value: '1' },
     ],
   },
 ];
@@ -65,7 +65,7 @@ export default function Pricing() {
     <div className="min-h-full bg-white">
       <SEOMetadata
         title="料金プラン | Toique - LINE問い合わせ受付SaaS"
-        description="Toiqueの料金プラン。無料のFreeプランでLINE公式アカウント連携・対話フォーム作成・CSVエクスポートを利用可能。Proプランは複数チャネル・チーム運用向け。"
+        description="Toiqueの料金プラン。無料のFreeプランでLINE公式アカウント連携・対話フォーム作成・CSVエクスポートを利用可能。Proプランは複数チャネルの連携と月3,000件までの回答受信に対応。"
       />
       {/* Header */}
       <header className="border-b border-slate-200">
