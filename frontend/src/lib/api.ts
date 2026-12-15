@@ -79,6 +79,7 @@ export type InboundMessage = {
   text: string | null;
   rawEvent?: Record<string, unknown>; // Optional in list endpoints
   receivedAt: string;
+  unsentAt: string | null;
 };
 
 export type InboundMessageListItem = Omit<InboundMessage, 'rawEvent'>;
@@ -183,7 +184,6 @@ export type UsageResponse = {
     lineChannels: ResourceUsage;
     forms: ResourceUsage;
     submissionsPerMonth: ResourceUsage;
-    members: ResourceUsage;
   };
 };
 

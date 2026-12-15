@@ -56,9 +56,9 @@ const USE_CASES: UseCaseCard[] = [
   {
     icon: Activity,
     title: '日々の出費や習慣の記録',
-    category: '生活の自動化',
+    category: '生活の記録',
     description:
-      '「今日の支出は？」「運動した？」などの質問を定期的に自動送信。回答はCSVでエクスポートでき、手軽に記録を管理できます。',
+      '「記録」などのキーワードを送ると、「今日の支出は？」「運動した？」などの質問が始まります。回答はCSVでエクスポートでき、手軽に記録を管理できます。',
   },
 ];
 
@@ -107,7 +107,8 @@ const FAQS: { question: string; answer: string }[] = [
   },
   {
     question: '複数のLINE公式アカウントを連携できますか？',
-    answer: 'はい、テナント単位で複数のLINEチャネルを登録・管理できます。',
+    answer:
+      'はい、Proプランでは最大5つのLINEチャネルを登録・管理できます。Freeプランは1チャネルまでです。',
   },
   {
     question: '回答データはどのように取り出せますか？',
@@ -117,7 +118,7 @@ const FAQS: { question: string; answer: string }[] = [
   {
     question: '受信したメッセージはどのくらい保存されますか？',
     answer:
-      '現時点で自動削除は行っていません。ユーザー自身で削除ボタンから削除することができます。',
+      '現時点で自動削除は行っていません。フォームを削除すると、そのフォームの回答は削除されますが、LINEで受信したメッセージ（回答として送られた内容を含む）は残ります。LINEチャネルを削除すると、そのチャネルのフォーム・回答・受信メッセージがまとめて削除されます。',
   },
 ];
 
@@ -220,7 +221,7 @@ export default function Landing() {
             業種別の活用シーン（美容室・飲食店・ECなど）
           </h2>
           <p className="mt-4 text-center text-slate-600 max-w-2xl mx-auto">
-            Toiqueは、様々な業種での業務効率化や、個人の生活の自動化・記録に活用できます。
+            Toiqueは、様々な業種での業務効率化や、個人の生活の記録に活用できます。
           </p>
           <div className="mt-10 grid gap-8 sm:grid-cols-2">
             {USE_CASES.map((u) => (

@@ -436,6 +436,10 @@ graph TD
           <ul className="list-disc pl-5 space-y-1">
             <li>message / follow / unfollow / postback イベント</li>
             <li>テキスト・画像・動画などの種別情報</li>
+            <li>
+              利用者が LINE
+              で送信を取り消したメッセージは本文が消え、「送信が取り消されました」と表示されます
+            </li>
           </ul>
         </Section>
 
