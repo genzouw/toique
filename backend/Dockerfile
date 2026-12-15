@@ -34,6 +34,8 @@ RUN bun run format:check && bun run lint && bun run build
 FROM base AS ci-test
 COPY --chown=bun:bun db/migrations ./db/migrations
 ENV DRIZZLE_MIGRATIONS_DIR=./db/migrations
+# テストが読む backup の SQL。リポジトリと同じ相対位置（backend/src の 2 つ上の backup）に置く
+COPY backup/erase-unsent-messages.sql /backup/erase-unsent-messages.sql
 USER bun
 CMD ["bun", "run", "test:coverage"]
 

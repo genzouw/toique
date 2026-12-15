@@ -51,6 +51,7 @@ async function upsertLineUser(
  * 行は残して取り消された時刻を記録し、text を消して raw_event.message を id と type だけにする。
  * message の下には本文のほか、位置情報・ファイル名・メンション・引用の情報も入るため、キーを選んで消さない。
  * 取り消しの記録が無い、または行がまだ無いときは何もしない。本文を消した行の数を返す。
+ * 消し残しは backup/erase-unsent-messages.sql が消し直すため、消す条件と消した後の形を変えるときは両方を直す。
  */
 async function eraseUnsentMessage(
   channelId: string,
@@ -84,6 +85,7 @@ async function eraseUnsentMessage(
  * そのため取り消しを line_unsent_messages に残し、message の側も INSERT の後でこの記録を引く。
  * 両方が「書いてから読む」順になっているので、どちらの順で処理されても少なくとも一方が相手の書き込みを見つける。
  * 消去に失敗すると行に本文が残るが、一覧 API はこの記録を見て本文を返さない。
+ * 残った本文は、日次のバックアップジョブがダンプの前に消し直す。
  */
 async function handleUnsendEvent(
   channel: Channel,

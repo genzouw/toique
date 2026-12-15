@@ -42,6 +42,16 @@ TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 BACKUP_FILENAME="${POSTGRES_DB}_backup_${TIMESTAMP}.sql.gz"
 BACKUP_FILEPATH="/tmp/${BACKUP_FILENAME}"
 
+# 送信を取り消されたメッセージのうち、本文の消去に失敗して残ったものを消し直す。
+# 取り消された本文がダンプに入らないよう、pg_dump より前に実行する。
+# 失敗してもバックアップは取得し、アップロードの後に非 0 で終了する。
+ERASE_FAILED=0
+if ! psql "${DATABASE_URL}" -X -v ON_ERROR_STOP=1 --single-transaction \
+  -f "$(dirname "$0")/erase-unsent-messages.sql"; then
+  echo "Error: failed to erase unsent messages. Continuing with the backup." >&2
+  ERASE_FAILED=1
+fi
+
 echo "Starting backup of database ${POSTGRES_DB} to ${BACKUP_FILEPATH}..."
 
 # pg_dump を実行してgzip圧縮
@@ -66,4 +76,9 @@ echo "Upload to GCS successful."
 
 # 一時ファイルの削除
 rm -f "${BACKUP_FILEPATH}"
+
+if [ "$ERASE_FAILED" -ne 0 ]; then
+  echo "Error: backup was uploaded, but erasing unsent messages failed." >&2
+  exit 1
+fi
 echo "Backup process completed successfully."

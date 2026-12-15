@@ -15,6 +15,15 @@
 Cloud Scheduler (0 3 * * *) → Cloud Run Jobs → pg_dump → GCS バケット
 ```
 
+## 取り消されたメッセージの消し直し
+
+LINE の送信取り消しを記録した後、`inbound_messages` の本文の消去だけが失敗すると、DB に本文が残ります。
+`backup/backup.sh` は `pg_dump` の前に `backup/erase-unsent-messages.sql` を実行し、残った本文を消します。
+
+- `BACKUP_DATABASE_URL` のロールには、`inbound_messages` の `SELECT` と `UPDATE`、`line_unsent_messages` の `SELECT` が必要です。
+- 消し直しに失敗した場合も、バックアップは取得してアップロードします。その後ジョブは非 0 で終了します。Cloud Run Jobs の再試行でジョブ全体がやり直されるため、同じ日のバックアップが複数できることがあります。
+- 消し直しより前に取得したバックアップに含まれる本文は、バックアップの保持期間（30 日）が過ぎるまで残ります。
+
 ## インフラ構成 (CDKTF)
 
 すべてのリソースは `infra/main.ts` で CDKTF により管理されています。

@@ -91,6 +91,8 @@ services:
     volumes:
       - ./backend/src:/app/src
       - ./db/migrations:/migrations
+      # テストが backup の SQL を読む (/app/src から ../../backup で参照する)。
+      - ./backup/erase-unsent-messages.sql:/backup/erase-unsent-messages.sql:ro
     depends_on:
       db:
         condition: service_healthy
