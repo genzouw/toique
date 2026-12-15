@@ -102,6 +102,15 @@ function validateSchema(schema: Record<string, unknown>): string | null {
   return null;
 }
 
+/** 保存に失敗したときに画面へ表示する文言 */
+function toSaveErrorMessage(e: unknown): string {
+  // 403 はプランの作成上限。利用者が直せる失敗なので、API の文言をそのまま見せる
+  if (e instanceof ApiError && e.status === 403 && e.serverError) {
+    return e.serverError;
+  }
+  return (e as Error).message;
+}
+
 export default function FormEdit() {
   const { id } = useParams();
   const isNew = !id || id === 'new';
@@ -270,12 +279,7 @@ export default function FormEdit() {
         setForm((prev) => (prev ? { ...prev, name, status } : prev));
       }
     } catch (e) {
-      // 403 はプランの作成上限。利用者が直せる失敗なので、API の文言をそのまま見せる
-      if (e instanceof ApiError && e.status === 403 && e.serverError) {
-        setError(e.serverError);
-      } else {
-        setError((e as Error).message);
-      }
+      setError(toSaveErrorMessage(e));
     } finally {
       setSaving(false);
     }
