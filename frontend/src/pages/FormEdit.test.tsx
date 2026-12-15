@@ -2,10 +2,12 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, it, expect, vi } from 'vitest';
 import FormEdit from './FormEdit';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { INDUSTRIES } from '../lib/industries';
 
-vi.mock('../lib/api', () => ({
+// ApiError は本物を使い、画面が instanceof で判定できるようにする
+vi.mock('../lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/api')>()),
   api: {
     listChannels: vi.fn().mockResolvedValue([]),
     getForm: vi.fn(),
@@ -137,6 +139,44 @@ describe('FormEdit', () => {
       ).toBeInTheDocument();
     },
   );
+
+  it.each([
+    {
+      name: '作成上限の 403 は API の文言だけを表示する',
+      status: 403,
+      error: 'フォームの作成上限に達しています',
+      message: 'フォームの作成上限に達しています',
+    },
+    {
+      name: '500 は従来どおりステータスと本文を表示する',
+      status: 500,
+      error: 'Internal Server Error',
+      message: 'API error: 500 {"error":"Internal Server Error"}',
+    },
+  ])('$name', async ({ status, error, message }) => {
+    vi.mocked(api.listChannels).mockResolvedValueOnce([
+      { id: 'ch-1', displayName: 'チャネル' } as Awaited<
+        ReturnType<typeof api.listChannels>
+      >[number],
+    ]);
+    vi.mocked(api.createForm).mockRejectedValueOnce(
+      new ApiError(status, JSON.stringify({ error })),
+    );
+    render(
+      <MemoryRouter>
+        <FormEdit />
+      </MemoryRouter>,
+    );
+    await screen.findByText('新規フォーム');
+
+    fireEvent.change(screen.getByLabelText('表示名'), {
+      target: { value: 'テスト' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole('alert').textContent).toBe(message);
+  });
 
   it.each(INDUSTRIES)(
     '$slug のテンプレート例は JSON タブに貼り付けて保存できる',

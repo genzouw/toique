@@ -209,6 +209,26 @@ describe('Channels Page', () => {
       );
     });
 
+    it('shows the API message when the plan limit is reached (403)', async () => {
+      vi.mocked(api.createChannel).mockRejectedValue(
+        new ApiError(
+          403,
+          JSON.stringify({
+            error: 'LINEチャネルの登録上限に達しています',
+            allowed: false,
+          }),
+        ),
+      );
+
+      render(<Channels />);
+      await screen.findByText('Test Channel 1');
+      fillAndSubmit();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /^LINEチャネルの登録上限に達しています$/,
+      );
+    });
+
     it('keeps the raw message for other API errors', async () => {
       vi.mocked(api.createChannel).mockRejectedValue(
         new ApiError(500, JSON.stringify({ error: 'Internal Server Error' })),
