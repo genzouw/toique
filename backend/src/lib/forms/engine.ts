@@ -9,6 +9,7 @@ import {
 } from '../../schema.js';
 import { checkQuota } from '../quota.js';
 import { isDogfoodingTenant } from '../dogfooding.js';
+import { logger } from '../logger.js';
 import type { LineMessage } from '../line/client.js';
 import { buildStepMessages, parsePostbackData } from './messages.js';
 import { type FormStep, getStep, parseFormSchema } from './types.js';
@@ -39,6 +40,22 @@ export type EngineOutcome = {
   replyMessages: LineMessage[];
   completed: boolean;
 };
+
+// 並行した別の入力がセッションを先に進めた・閉じたため、この入力では何もしなかったことを表す。
+// 返信も、先に処理した側が送るので、ここでは送らない。
+// 返信が無いことを後から追えるよう、捨てた入力をログに残す
+function superseded(
+  lineUser: LineUser,
+  form: Form,
+  expectedStep: string,
+): EngineOutcome {
+  logger.info('[forms] skipped input superseded by a concurrent input', {
+    lineUserId: lineUser.id,
+    formId: form.id,
+    expectedStep,
+  });
+  return { replyMessages: [], completed: false };
+}
 
 /**
  * 指定したフォームのセッションを始め、最初の step のメッセージを返す。
@@ -93,17 +110,73 @@ export async function startSession(
   if (step?.type === 'end' && session.currentStep === schema.startStep) {
     // startStep が end のケースは異例だが、完了として扱う。残した行のステップが startStep で、
     // スキーマの差し替えで end になった場合もここに入り、残した回答は使わず空の回答で登録する
-    return finalize(lineUser, form, {}, step);
+    return finalize(lineUser, form, session.currentStep, {}, step);
   }
   // 残したステップが、スキーマの差し替えで消えた・end になった（startStep が end になった場合は上で完了にする）
   if (!step || step.type === 'end') {
-    return abandonForChangedForm(session);
+    return abandonForChangedForm(lineUser, form, session);
   }
 
   return {
     replyMessages: buildStepMessages(session.currentStep, step),
     completed: false,
   };
+}
+
+type ChoiceStep = Extract<FormStep, { type: 'choice' }>;
+type Choice = ChoiceStep['choices'][number];
+
+// 1000年先のアプローチ: ユーザーの自然なテキスト入力を意図として解釈し、選択肢とマッチングする
+function matchTextChoice(
+  choices: ChoiceStep['choices'],
+  text: string,
+): Choice | undefined {
+  const normalizedInput = text.trim().toLowerCase();
+
+  // まず完全一致を優先して判定
+  const exact = choices.find(
+    (c) =>
+      c.label.toLowerCase() === normalizedInput ||
+      c.value.toLowerCase() === normalizedInput,
+  );
+  if (exact) return exact;
+
+  // 完全一致しない場合のみ部分一致を判定（長い選択肢優先・2文字未満はスキップ）
+  const includes = (keyword: string) =>
+    keyword.length >= 2 && normalizedInput.includes(keyword.toLowerCase());
+  return [...choices]
+    .sort((a, b) => b.label.length - a.label.length)
+    .find((c) => includes(c.label) || includes(c.value));
+}
+
+function matchChoice(
+  step: ChoiceStep,
+  stepId: string,
+  input: AdvanceInput,
+): Choice | undefined {
+  if (input.kind === 'postback' && input.postbackData) {
+    const parsed = parsePostbackData(input.postbackData);
+    if (parsed?.stepId !== stepId) return undefined;
+    return step.choices.find((c) => c.value === parsed.value);
+  }
+  if (input.kind === 'text' && input.text) {
+    return matchTextChoice(step.choices, input.text);
+  }
+  return undefined;
+}
+
+/**
+ * 入力を現在の step への回答として解釈する。解釈できなければ undefined を返す。
+ */
+function resolveAnswer(
+  step: Exclude<FormStep, { type: 'end' }>,
+  stepId: string,
+  input: AdvanceInput,
+): { value: string; next: string | null | undefined } | undefined {
+  if (step.type === 'choice') return matchChoice(step, stepId, input);
+
+  const text = input.kind === 'text' ? input.text?.trim() : undefined;
+  return text ? { value: text, next: step.next } : undefined;
 }
 
 /**
@@ -120,85 +193,41 @@ export async function advanceSession(
   const currentStep = getStep(schema, session.currentStep);
   if (!currentStep) {
     // 入力中にスキーマが差し替えられ、現在のステップが消えた
-    return abandonForChangedForm(session);
+    return abandonForChangedForm(lineUser, form, session);
   }
-
-  const answers = { ...(session.answers as Record<string, unknown>) };
-  let nextStepId: string | null | undefined;
-
-  if (currentStep.type === 'choice') {
-    let choice: { value: string; next: string } | undefined;
-
-    if (input.kind === 'postback' && input.postbackData) {
-      const parsed = parsePostbackData(input.postbackData);
-      if (parsed && parsed.stepId === session.currentStep) {
-        choice = currentStep.choices.find((c) => c.value === parsed.value);
-      }
-    } else if (input.kind === 'text' && input.text) {
-      // 1000年先のアプローチ: ユーザーの自然なテキスト入力を意図として解釈し、選択肢とマッチングする
-      const normalizedInput = input.text.trim().toLowerCase();
-
-      // まず完全一致を優先して判定
-      choice = currentStep.choices.find(
-        (c) =>
-          c.label.toLowerCase() === normalizedInput ||
-          c.value.toLowerCase() === normalizedInput,
-      );
-
-      // 完全一致しない場合のみ部分一致を判定（長い選択肢優先・2文字未満はスキップ）
-      if (!choice) {
-        const sortedChoices = [...currentStep.choices].sort(
-          (a, b) => b.label.length - a.label.length,
-        );
-        choice = sortedChoices.find(
-          (c) =>
-            (c.label.length >= 2 &&
-              normalizedInput.includes(c.label.toLowerCase())) ||
-            (c.value.length >= 2 &&
-              normalizedInput.includes(c.value.toLowerCase())),
-        );
-      }
-    }
-
-    if (!choice) {
-      // 意図が解決できない場合のみ同じ質問を再送
-      return {
-        replyMessages: buildStepMessages(session.currentStep, currentStep),
-        completed: false,
-      };
-    }
-
-    answers[currentStep.field] = choice.value;
-    nextStepId = choice.next;
-  } else if (currentStep.type === 'text') {
-    if (
-      input.kind !== 'text' ||
-      !input.text ||
-      input.text.trim().length === 0
-    ) {
-      return {
-        replyMessages: buildStepMessages(session.currentStep, currentStep),
-        completed: false,
-      };
-    }
-    answers[currentStep.field] = input.text.trim();
-    nextStepId = currentStep.next;
-  } else {
+  if (currentStep.type === 'end') {
     // end ステップでの入力は何もしない
     return { replyMessages: [], completed: true };
   }
 
+  const answer = resolveAnswer(currentStep, session.currentStep, input);
+  if (!answer) {
+    // 意図が解決できない場合のみ同じ質問を再送
+    return {
+      replyMessages: buildStepMessages(session.currentStep, currentStep),
+      completed: false,
+    };
+  }
+
+  const answers = {
+    ...(session.answers as Record<string, unknown>),
+    [currentStep.field]: answer.value,
+  };
+  const nextStepId = answer.next;
+
   // 行き先の無い next は API の検証で弾くが、検証を足す前に保存されたフォームには残り得る
   const nextStep = nextStepId ? getStep(schema, nextStepId) : null;
   if (!nextStepId || !nextStep) {
-    return abandonForChangedForm(session);
+    return abandonForChangedForm(lineUser, form, session);
   }
 
   if (nextStep.type === 'end') {
-    return finalize(lineUser, form, answers, nextStep);
+    return finalize(lineUser, form, session.currentStep, answers, nextStep);
   }
 
-  await db
+  // 同じセッションへの入力が並行して届いたときは、読んだ時点のステップのまま残っている場合だけ進める。
+  // 先に進めた側のコミットを待ってから WHERE が評価し直されるため、後から来た側は 0 行になる。
+  const advanced = await db
     .update(lineSessions)
     .set({
       currentStep: nextStepId,
@@ -206,7 +235,17 @@ export async function advanceSession(
       updatedAt: sql`now()`,
       expiresAt: sessionExpiresAt(now),
     })
-    .where(eq(lineSessions.id, session.id));
+    .where(
+      and(
+        eq(lineSessions.id, session.id),
+        eq(lineSessions.status, 'in_progress'),
+        eq(lineSessions.currentStep, session.currentStep),
+      ),
+    )
+    .returning({ id: lineSessions.id });
+  if (advanced.length === 0) {
+    return superseded(lineUser, form, session.currentStep);
+  }
 
   return {
     replyMessages: buildStepMessages(nextStepId, nextStep),
@@ -215,14 +254,43 @@ export async function advanceSession(
 }
 
 /**
+ * セッションの (lineUserId, formId) が in_progress のまま expectedStep に留まっている場合に限り一致する条件。
+ * 並行した入力のうち 1 つだけがセッションを確定できるようにする。
+ */
+function sessionAtStep(lineUser: LineUser, form: Form, expectedStep: string) {
+  return and(
+    eq(lineSessions.lineUserId, lineUser.id),
+    eq(lineSessions.formId, form.id),
+    eq(lineSessions.status, 'in_progress'),
+    eq(lineSessions.currentStep, expectedStep),
+  );
+}
+
+/**
  * 続けられないセッションを abandoned にし、ユーザーに中断を伝える。
  * in_progress のまま残すと、以後のメッセージのたびに同じ箇所で止まり続ける。
+ * 読んだ時点のステップのまま in_progress で残っている場合だけ更新する。並行した別の入力が先に確定・中断・前進
+ * させていれば 0 行になり、completed を abandoned で上書きせず、中断の文言も返さない。
  */
-async function abandonForChangedForm(session: Session): Promise<EngineOutcome> {
-  await db
+async function abandonForChangedForm(
+  lineUser: LineUser,
+  form: Form,
+  session: Session,
+): Promise<EngineOutcome> {
+  const abandoned = await db
     .update(lineSessions)
     .set({ status: 'abandoned', updatedAt: sql`now()` })
-    .where(eq(lineSessions.id, session.id));
+    .where(
+      and(
+        eq(lineSessions.id, session.id),
+        eq(lineSessions.status, 'in_progress'),
+        eq(lineSessions.currentStep, session.currentStep),
+      ),
+    )
+    .returning({ id: lineSessions.id });
+  if (abandoned.length === 0) {
+    return superseded(lineUser, form, session.currentStep);
+  }
   return {
     replyMessages: [{ type: 'text', text: FORM_CHANGED_MESSAGE }],
     completed: false,
@@ -232,10 +300,13 @@ async function abandonForChangedForm(session: Session): Promise<EngineOutcome> {
 async function finalize(
   lineUser: LineUser,
   form: Form,
+  expectedStep: string,
   answers: Record<string, unknown>,
   endStep: Extract<FormStep, { type: 'end' }>,
 ): Promise<EngineOutcome> {
   // サブミッション数クォータチェック (fail-open: エラー時は許可)
+  // トランザクションの外で済ませ、トランザクション中に別のプール接続を取らないようにする
+  let quotaExceeded = false;
   try {
     const [tenant] = await db
       .select({ plan: tenants.plan })
@@ -250,52 +321,54 @@ async function finalize(
         'submissionsPerMonth',
         { unlimited },
       );
-      if (!quota.allowed) {
-        await db
-          .update(lineSessions)
-          .set({ status: 'completed', answers, updatedAt: sql`now()` })
-          .where(
-            and(
-              eq(lineSessions.lineUserId, lineUser.id),
-              eq(lineSessions.formId, form.id),
-            ),
-          );
-        return {
-          replyMessages: [
-            {
-              type: 'text',
-              text: '申し訳ございません。現在、回答の受付上限に達しております。しばらく経ってから再度お試しください。',
-            },
-          ],
-          completed: true,
-        };
-      }
+      quotaExceeded = !quota.allowed;
     }
   } catch {
     // クォータチェック失敗時は受付を継続
   }
 
-  await db.insert(submissions).values({
-    tenantId: form.tenantId,
-    formId: form.id,
-    lineUserId: lineUser.id,
-    answers,
-    status: 'new',
-  });
+  if (quotaExceeded) {
+    const closed = await db
+      .update(lineSessions)
+      .set({ status: 'completed', answers, updatedAt: sql`now()` })
+      .where(sessionAtStep(lineUser, form, expectedStep))
+      .returning({ id: lineSessions.id });
+    if (closed.length === 0) return superseded(lineUser, form, expectedStep);
+    return {
+      replyMessages: [
+        {
+          type: 'text',
+          text: '申し訳ございません。現在、回答の受付上限に達しております。しばらく経ってから再度お試しください。',
+        },
+      ],
+      completed: true,
+    };
+  }
 
-  await db
-    .update(lineSessions)
-    .set({
-      status: 'completed',
+  // セッションを completed にできた入力だけが回答を登録する。
+  // 同じトランザクションにまとめ、片方だけが残る状態を作らない。
+  const finalized = await db.transaction(async (tx) => {
+    const closed = await tx
+      .update(lineSessions)
+      .set({
+        status: 'completed',
+        answers,
+        updatedAt: sql`now()`,
+      })
+      .where(sessionAtStep(lineUser, form, expectedStep))
+      .returning({ id: lineSessions.id });
+    if (closed.length === 0) return false;
+
+    await tx.insert(submissions).values({
+      tenantId: form.tenantId,
+      formId: form.id,
+      lineUserId: lineUser.id,
       answers,
-      updatedAt: sql`now()`,
-    })
-    .where(
-      and(
-        eq(lineSessions.lineUserId, lineUser.id),
-        eq(lineSessions.formId, form.id),
-      ),
-    );
+      status: 'new',
+    });
+    return true;
+  });
+  if (!finalized) return superseded(lineUser, form, expectedStep);
 
   return {
     replyMessages: [{ type: 'text', text: endStep.thanks }],
