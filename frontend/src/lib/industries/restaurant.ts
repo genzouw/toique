@@ -1,5 +1,6 @@
 import { Utensils } from 'lucide-react';
 import type { IndustryContent } from './index';
+import { buildTemplateExample } from './template';
 
 const restaurant: IndustryContent = {
   slug: 'restaurant',
@@ -51,27 +52,26 @@ const restaurant: IndustryContent = {
         '食後の感想を対話形式でヒアリング。回答完了の返信メッセージで、次回使えるクーポンコードを案内できます。利用回数や有効期限の管理は店舗側で行います。',
     },
   ],
-  formTemplateExample: JSON.stringify(
-    {
-      trigger: 'テイクアウト',
-      steps: [
-        {
-          type: 'choice',
-          label: 'カテゴリ',
-          options: ['お弁当', 'ドリンク', 'デザート'],
-        },
-        { type: 'text', label: '商品名と個数（例: 唐揚げ弁当 2個）' },
-        { type: 'text', label: '受取希望時間' },
-        {
-          type: 'choice',
-          label: 'お支払い方法',
-          options: ['店頭現金', '店頭カード', 'PayPay'],
-        },
-        { type: 'end', message: 'ご注文ありがとうございます。' },
-      ],
-    },
-    null,
-    2,
+  triggerKeyword: 'テイクアウト',
+  formTemplateExample: buildTemplateExample(
+    [
+      {
+        field: 'カテゴリ',
+        prompt: 'カテゴリを選んでください',
+        choices: ['お弁当', 'ドリンク', 'デザート'],
+      },
+      {
+        field: '商品名と個数',
+        prompt: '商品名と個数を入力してください（例: 唐揚げ弁当 2個）',
+      },
+      { field: '受取希望時間', prompt: '受取希望時間を入力してください' },
+      {
+        field: 'お支払い方法',
+        prompt: 'お支払い方法を選んでください',
+        choices: ['店頭現金', '店頭カード', 'PayPay'],
+      },
+    ],
+    'ご注文ありがとうございます。',
   ),
   faq: [
     {
