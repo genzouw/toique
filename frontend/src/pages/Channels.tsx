@@ -138,9 +138,23 @@ function ChannelForm({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // 貼り付けで前後に空白が付くと Webhook の受信や返信が失敗するため、取り除いて送る
+    const input = {
+      ...form,
+      channelId: form.channelId.trim(),
+      channelSecret: form.channelSecret.trim(),
+      channelAccessToken: form.channelAccessToken.trim(),
+    };
+    // required は空白だけの値を通すため、ここで止める
+    if (!input.channelId || !input.channelSecret || !input.channelAccessToken) {
+      onError(
+        'Channel ID・Channel Secret・Channel Access Token は空白だけでは登録できません',
+      );
+      return;
+    }
     setSubmitting(true);
     try {
-      await api.createChannel(form);
+      await api.createChannel(input);
       setForm({
         channelId: '',
         channelSecret: '',

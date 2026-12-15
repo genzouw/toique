@@ -6,11 +6,14 @@ import { lineChannels } from '../schema.js';
 import { checkQuota } from '../lib/quota.js';
 import { idParam, jsonBody } from '../lib/validation.js';
 
+// 貼り付けで付いた前後の空白は、Webhook の受信や返信を失敗させるため取り除く
+const lineCredential = z.string().trim().min(1);
+
 // channelSecret・channelAccessToken は長さを LINE 側が決めるため上限を付けない
 const lineChannelCreateBody = z.object({
-  channelId: z.string().min(1),
-  channelSecret: z.string().min(1),
-  channelAccessToken: z.string().min(1),
+  channelId: lineCredential,
+  channelSecret: lineCredential,
+  channelAccessToken: lineCredential,
   displayName: z.string().min(1),
 });
 
@@ -18,8 +21,8 @@ const lineChannelCreateBody = z.object({
 // channelId は Webhook URL の一部なので変更させない。
 const lineChannelCredentialsBody = z
   .object({
-    channelSecret: z.string().min(1).optional(),
-    channelAccessToken: z.string().min(1).optional(),
+    channelSecret: lineCredential.optional(),
+    channelAccessToken: lineCredential.optional(),
   })
   .refine(
     (v) => v.channelSecret !== undefined || v.channelAccessToken !== undefined,

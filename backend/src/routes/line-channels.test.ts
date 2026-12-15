@@ -182,23 +182,91 @@ describe('line-channels routes', () => {
     },
   );
 
-  it.each([{}, { channelSecret: '' }, { channelAccessToken: '' }])(
-    'PATCH %o は 400 を返し、何も変更しない',
-    async (input) => {
-      const id = await createChannel();
+  function post(body: unknown) {
+    return buildApp().request('/api/v1/line-channels', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
 
-      const res = await patch(id, input);
+  const validBody = {
+    channelId: TEST_CHANNEL_ID,
+    channelSecret: 's',
+    channelAccessToken: 't',
+    displayName: 'Test Brand',
+  };
+
+  it('POST は認証情報の前後の空白を取り除いて保存する', async () => {
+    const res = await post({
+      ...validBody,
+      channelId: ` ${TEST_CHANNEL_ID} `,
+      channelSecret: '  s  ', // pragma: allowlist secret
+      channelAccessToken: '\u3000t\n',
+    });
+
+    expect(res.status).toBe(201);
+    expect(await storedChannel()).toEqual([
+      {
+        channelId: TEST_CHANNEL_ID,
+        channelSecret: 's',
+        channelAccessToken: 't',
+      },
+    ]);
+  });
+
+  it.each(['channelId', 'channelSecret', 'channelAccessToken'])(
+    'POST は %s が空白だけなら 400 を返し、登録しない',
+    async (field) => {
+      const res = await post({ ...validBody, [field]: '   ' });
 
       expect(res.status).toBe(400);
-      expect(await storedChannel()).toEqual([
-        {
-          channelId: TEST_CHANNEL_ID,
-          channelSecret: 's',
-          channelAccessToken: 't',
-        },
-      ]);
+      const rows = await db
+        .select({ id: lineChannels.id })
+        .from(lineChannels)
+        .where(eq(lineChannels.tenantId, tenantId));
+      expect(rows).toEqual([]);
     },
   );
+
+  it('PATCH は認証情報の前後の空白を取り除いて保存する', async () => {
+    const id = await createChannel();
+
+    const res = await patch(id, {
+      channelSecret: ' s2 ', // pragma: allowlist secret
+      channelAccessToken: '\tt2\n',
+    });
+
+    expect(res.status).toBe(200);
+    expect(await storedChannel()).toEqual([
+      {
+        channelId: TEST_CHANNEL_ID,
+        channelSecret: 's2', // pragma: allowlist secret
+        channelAccessToken: 't2',
+      },
+    ]);
+  });
+
+  it.each([
+    {},
+    { channelSecret: '' },
+    { channelAccessToken: '' },
+    { channelSecret: '   ' }, // pragma: allowlist secret
+    { channelAccessToken: '   ' },
+  ])('PATCH %o は 400 を返し、何も変更しない', async (input) => {
+    const id = await createChannel();
+
+    const res = await patch(id, input);
+
+    expect(res.status).toBe(400);
+    expect(await storedChannel()).toEqual([
+      {
+        channelId: TEST_CHANNEL_ID,
+        channelSecret: 's',
+        channelAccessToken: 't',
+      },
+    ]);
+  });
 
   it.each(['not-a-uuid', '11111111-1111-4111-8111-111111111111'])(
     'PATCH は存在しない ID %s に 404 を返す',
