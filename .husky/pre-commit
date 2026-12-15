@@ -6,25 +6,19 @@ set -e
 bun x lint-staged
 
 # --- Security: Prevent committing sensitive file paths ---
-# 以下のパターンにマッチするファイル名が含まれている場合はコミットを拒否する。
+# 禁止パスに当たるファイル名が含まれている場合はコミットを拒否する。
+# 判定の正規表現は scripts/lib/forbidden-paths.sh にあり、.husky/pre-push・
+# CI (forbidden-paths.yml)・VS Code の保存時チェックと共有している。
 # `--diff-filter=d` で「削除 (Deleted)」を除外: リスクは「機密ファイルがリポジトリに
 # 含まれること」なので、すでにコミットされてしまった機密ファイルを `git rm` で
 # 削除しようとした際にこのチェックでブロックされないようにする。
-# `.env.example` 等のテンプレート（機密値を含まない雛形）や `.secretlintrc.json`
-# （ファイル名に "secret" を含むだけの正当な設定ファイル）は正当にコミットされるため、
-# 2 段目の `grep -Ev` で明示的に許可リスト化して誤検知を防ぐ（CI 側 forbidden-paths.yml と揃える）。
-# `(^|/)\.env.*` はパス区切り直後がドット始まりのファイル（`.env` `.env.local` `.envrc` 等）
-# しか拾わず、`config.env` のようなドット始まりでない env ファイルを見逃す
-# （lint-staged 側の `**/*.env` `**/*.env.*` は拾ってしまうため非対称になっていた）。
-# `.tfstate(\..*)?` と同じ形の非アンカー代替 `.*\.env(\..*)?` を足して揃える。
 # `-z` を付けないと、git は非 ASCII や引用符を含むパスを引用符で囲んで出力し、`$` で
 # 終わる正規表現に一致しない。NUL を改行に変え、パス内の改行は `?` にして 1 行 1 件にする。
-# `LC_ALL=C` は、不正な UTF-8 のパスを grep がバイナリ扱いして出力しないのを防ぐ。
+# shellcheck source=SCRIPTDIR/../scripts/lib/forbidden-paths.sh
+. "$(dirname "$0")/../scripts/lib/forbidden-paths.sh"
 FORBIDDEN_FILES=$(git diff --cached --name-only --diff-filter=d -z \
   | LC_ALL=C tr '\n\000' '?\n' \
-  | LC_ALL=C grep -E '((^|/)\.env.*|.*\.env(\..*)?|\.cursor/.*|\.claude/.*|\.aider.*|\.windsurf/.*|\.jules/.*|\.Jules/.*|.*credentials.*\.json|.*secret.*\.json|.*\.pem|.*\.key|.*\.p12|.*\.p8|.*\.keystore|.*\.jks|.*_rsa|.*_ed25519|.*_ecdsa|.*\.sqlite|.*\.db|.*\.log|\.npmrc|\.netrc|.*\.tfstate(\..*)?|(^|/)cdktf\.out(/.*)?|(^|/)\.terraform(/.*)?|(^|/)(pr[_-]body|pr[_-]description|issue[_-]body|commit[_-]msg)[^/]*\.(txt|md)|.*\.(http|rest|patch|diff|local))$' \
-  | LC_ALL=C grep -Ev '(^|/)(\.env\.(example|sample|template|dist)|\.secretlintrc\.json)$' \
-  || true)
+  | filter_forbidden_paths)
 
 if [ -n "$FORBIDDEN_FILES" ]; then
   echo "🚨 [Security Error] The following sensitive files are staged for commit:"
@@ -297,6 +291,9 @@ if [ -n "$changed_workflows" ]; then
 fi
 
 # Run typecheck for changed workspaces
+# 各ワークスペースのスクリプトは `(cd <dir> && bun run <script>)` で実行する。
+# `bun --cwd <dir> run <script>` は bun 1.4.5 で bun run の使い方を表示するだけで
+# スクリプトを実行せず、終了コード 0 を返すため、検査が黙って飛ばされる。
 changed_backend=$(git diff --cached --name-only -- 'backend/src/')
 # frontend のテストは料金と上限の表示の突き合わせに backend の plan-config.ts を読む。
 changed_frontend=$(git diff --cached --name-only -- 'frontend/src/' 'backend/src/lib/plan-config.ts')
@@ -308,17 +305,20 @@ changed_frontend_types=$(git diff --cached --name-only -- \
 
 if [ -n "$changed_backend" ]; then
   echo "🔍 Running backend typecheck..."
-  npm run typecheck --prefix backend
-  echo "🧪 Running backend tests..."
-  npm run test --prefix backend
+  (cd backend && bun run typecheck)
+
+  # DB に接続できなければテストだけを飛ばす。分岐は scripts/lib/backend-tests.sh にある。
+  # shellcheck source=SCRIPTDIR/../scripts/lib/backend-tests.sh
+  . "$(dirname "$0")/../scripts/lib/backend-tests.sh"
+  run_backend_tests backend "$(dirname "$0")/../scripts/lib/check-database-connection.mjs"
 fi
 
 if [ -n "$changed_frontend_types" ]; then
   echo "🔍 Running frontend typecheck..."
-  npm run typecheck --prefix frontend
+  (cd frontend && bun run typecheck)
 fi
 
 if [ -n "$changed_frontend" ]; then
   echo "🧪 Running frontend tests..."
-  npm run test --prefix frontend
+  (cd frontend && bun run test)
 fi

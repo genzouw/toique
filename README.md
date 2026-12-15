@@ -311,7 +311,7 @@ curl -s http://localhost:3000/api/v1/messages | jq
 
 ### ローカル開発時の品質ゲート
 
-- **Husky** (`.husky/pre-commit`): lint-staged → 変更が backend / frontend に及ぶ場合は typecheck + test も実行
+- **Husky** (`.husky/pre-commit`): lint-staged → 変更が backend / frontend に及ぶ場合は typecheck + test も実行。backend のテストは、`DATABASE_URL` が未設定なら `.env.example` の値で DB に接続し、接続できなければテストだけを飛ばす（CI で実行される）
 - **lint-staged** (ルート `package.json`): backend / frontend それぞれ ESLint --fix + Prettier
 
 ### シークレット漏洩防止

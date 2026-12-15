@@ -26,6 +26,9 @@ const PRE_COMMIT_PATH = fileURLToPath(
 const FORBIDDEN_PATHS_WORKFLOW_PATH = fileURLToPath(
   new URL('../../.github/workflows/forbidden-paths.yml', import.meta.url),
 );
+const FORBIDDEN_PATHS_LIB_PATH = fileURLToPath(
+  new URL('./forbidden-paths.sh', import.meta.url),
+);
 
 const Z40 = '0'.repeat(40);
 // どのリポジトリにも存在しないコミット
@@ -469,6 +472,13 @@ function runForbiddenPathsCheck(sha, scanBase) {
   const { run } = Object.values(workflow.jobs)
     .flatMap((job) => job.steps)
     .find((step) => step.run?.includes('FORBIDDEN_FILES'));
+  // workflow は checkout したリポジトリのルートから判定のライブラリを読むため、
+  // 一時リポジトリの同じ位置に置く（コミットはしない）
+  mkdirSync(join(repoDir, 'scripts/lib'), { recursive: true });
+  symlinkSync(
+    FORBIDDEN_PATHS_LIB_PATH,
+    join(repoDir, 'scripts/lib/forbidden-paths.sh'),
+  );
   return spawnSync('bash', ['-c', run], {
     cwd: repoDir,
     encoding: 'utf8',
