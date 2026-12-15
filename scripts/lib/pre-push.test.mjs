@@ -461,6 +461,28 @@ describe('.husky/pre-push の log.showSignature の設定', () => {
   });
 });
 
+// forbidden-paths.yml の検査ステップを、リポジトリに対して push イベントとして実行する
+function runForbiddenPathsCheck(sha, scanBase) {
+  const workflow = Bun.YAML.parse(
+    readFileSync(FORBIDDEN_PATHS_WORKFLOW_PATH, 'utf8'),
+  );
+  const { run } = Object.values(workflow.jobs)
+    .flatMap((job) => job.steps)
+    .find((step) => step.run?.includes('FORBIDDEN_FILES'));
+  return spawnSync('bash', ['-c', run], {
+    cwd: repoDir,
+    encoding: 'utf8',
+    env: {
+      ...env,
+      DEFAULT_BRANCH: 'main',
+      EVENT_NAME: 'push',
+      PR_HEAD_SHA: '',
+      PUSH_CURRENT_SHA: sha,
+      SCAN_BASE: scanBase,
+    },
+  });
+}
+
 // pre-commit と CI も同じ理由で `-z` が要る。競合の解消などで落ちたら気づけるようにする
 describe('pre-commit と forbidden-paths.yml の引用符付きで出力されるパス', () => {
   it('pre-commit は、非 ASCII の名前の禁止ファイルのコミットを止める', () => {
@@ -486,29 +508,22 @@ describe('pre-commit と forbidden-paths.yml の引用符付きで出力され�
     ['新規ブランチの検査', () => ''],
   ]) {
     it(`CI の${label}は、非 ASCII の名前の禁止ファイルで失敗する`, () => {
-      const workflow = Bun.YAML.parse(
-        readFileSync(FORBIDDEN_PATHS_WORKFLOW_PATH, 'utf8'),
-      );
-      const { run } = Object.values(workflow.jobs)
-        .flatMap((job) => job.steps)
-        .find((step) => step.run?.includes('FORBIDDEN_FILES'));
       const base = commit('README.md');
       git(['update-ref', 'refs/remotes/origin/main', base]);
       const sha = commit('鍵.pem');
-      const result = spawnSync('bash', ['-c', run], {
-        cwd: repoDir,
-        encoding: 'utf8',
-        env: {
-          ...env,
-          DEFAULT_BRANCH: 'main',
-          EVENT_NAME: 'push',
-          PR_HEAD_SHA: '',
-          PUSH_CURRENT_SHA: sha,
-          SCAN_BASE: scanBase(base),
-        },
-      });
+      const result = runForbiddenPathsCheck(sha, scanBase(base));
       expect(result.status).toBe(1);
       expect(result.stdout).toContain('\n鍵.pem\n');
+    });
+
+    it(`CI の${label}は、マージで加えた禁止ファイルで失敗する`, () => {
+      const { localSha, remoteSha } = mergeWithConflict(() =>
+        write('server.pem', 'x\n'),
+      );
+      git(['update-ref', 'refs/remotes/origin/main', remoteSha]);
+      const result = runForbiddenPathsCheck(localSha, scanBase(remoteSha));
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain('server.pem');
     });
   }
 });
