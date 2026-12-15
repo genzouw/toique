@@ -1,0 +1,2 @@
+ALTER TABLE "inbound_messages" ADD COLUMN IF NOT EXISTS "webhook_event_id" text;--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "inbound_messages_line_channel_id_webhook_event_id_key" ON "inbound_messages" USING btree ("line_channel_id","webhook_event_id");

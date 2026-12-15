@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import db from '../../db.js';
 import {
@@ -17,6 +17,7 @@ import {
 } from './engine.js';
 import { encodePostbackData } from './messages.js';
 import type { FormSchema } from './types.js';
+import { logger } from '../logger.js';
 
 const sampleSchema: FormSchema = {
   startStep: 'category',
@@ -115,6 +116,7 @@ describe('forms engine', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await cleanup();
   });
 
@@ -270,6 +272,26 @@ describe('forms engine', () => {
     expect(updated?.session.answers).toEqual({ category: 'watch' });
   });
 
+  it('advanceSession accepts a sentence that contains a choice label', async () => {
+    const [lineUser] = await db
+      .select()
+      .from(lineUsers)
+      .where(eq(lineUsers.id, lineUserRowId));
+    const [form] = await db.select().from(forms).where(eq(forms.id, formId));
+    await startSession(lineUser!, form!);
+    const active = await findActiveSession(lineUserRowId);
+
+    const r = await advanceSession(lineUser!, form!, active!.session, {
+      kind: 'text',
+      text: '時計をお願いします',
+    });
+    expect(r.completed).toBe(false);
+    expect(r.replyMessages[0]!.text).toBe('ブランド名を教えてください');
+
+    const updated = await findActiveSession(lineUserRowId);
+    expect(updated?.session.answers).toEqual({ category: 'watch' });
+  });
+
   it('advanceSession re-sends the same choice prompt if user typed unmatched text', async () => {
     const [lineUser] = await db
       .select()
@@ -285,6 +307,134 @@ describe('forms engine', () => {
     });
     expect(r.completed).toBe(false);
     expect(r.replyMessages[0]!.text).toBe('カテゴリを選んでください');
+  });
+  it('advanceSession writes one submission when two inputs to the last step run concurrently', async () => {
+    const [lineUser] = await db
+      .select()
+      .from(lineUsers)
+      .where(eq(lineUsers.id, lineUserRowId));
+    const [form] = await db.select().from(forms).where(eq(forms.id, formId));
+    await startSession(lineUser!, form!);
+    let active = await findActiveSession(lineUserRowId);
+    await advanceSession(lineUser!, form!, active!.session, {
+      kind: 'postback',
+      postbackData: encodePostbackData('category', 'watch'),
+    });
+
+    // 2 つの Webhook リクエストが、どちらも最後のステップのセッションを読んだ状態
+    active = await findActiveSession(lineUserRowId);
+    const [a, b] = await Promise.all([
+      advanceSession(lineUser!, form!, active!.session, {
+        kind: 'text',
+        text: 'ロレックス',
+      }),
+      advanceSession(lineUser!, form!, active!.session, {
+        kind: 'text',
+        text: 'オメガ',
+      }),
+    ]);
+
+    const subs = await db
+      .select()
+      .from(submissions)
+      .where(eq(submissions.formId, formId));
+    expect(subs).toHaveLength(1);
+
+    // 確定できた側だけがお礼を返し、もう一方は返信しない
+    const outcomes = [a, b];
+    expect(outcomes.filter((o) => o.completed)).toHaveLength(1);
+    const winner = outcomes.find((o) => o.completed)!;
+    const loser = outcomes.find((o) => !o.completed)!;
+    expect(winner.replyMessages[0]!.text).toBe('ありがとうございました');
+    expect(loser.replyMessages).toEqual([]);
+    expect(subs[0]!.answers).toEqual({
+      category: 'watch',
+      brand: winner === a ? 'ロレックス' : 'オメガ',
+    });
+  });
+
+  it('advanceSession keeps only one answer when two inputs to a middle step run concurrently', async () => {
+    const [lineUser] = await db
+      .select()
+      .from(lineUsers)
+      .where(eq(lineUsers.id, lineUserRowId));
+    const [form] = await db.select().from(forms).where(eq(forms.id, formId));
+    await startSession(lineUser!, form!);
+
+    const active = await findActiveSession(lineUserRowId);
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
+    const [a, b] = await Promise.all([
+      advanceSession(lineUser!, form!, active!.session, {
+        kind: 'postback',
+        postbackData: encodePostbackData('category', 'watch'),
+      }),
+      advanceSession(lineUser!, form!, active!.session, {
+        kind: 'postback',
+        postbackData: encodePostbackData('category', 'bag'),
+      }),
+    ]);
+
+    // 進めた側だけが次の質問を返し、もう一方は返信しない
+    const outcomes = [a, b];
+    const advanced = outcomes.filter((o) => o.replyMessages.length > 0);
+    expect(advanced).toHaveLength(1);
+    expect(advanced[0]!.replyMessages[0]!.text).toBe(
+      'ブランド名を教えてください',
+    );
+
+    const updated = await findActiveSession(lineUserRowId);
+    expect(updated?.session.currentStep).toBe('brand');
+    expect(updated?.session.answers).toEqual({
+      category: a.replyMessages.length > 0 ? 'watch' : 'bag',
+    });
+
+    // 進めなかった側の入力をログに残す
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(info).toHaveBeenCalledWith(
+      '[forms] skipped input superseded by a concurrent input',
+      { lineUserId: lineUserRowId, formId, expectedStep: 'category' },
+    );
+  });
+
+  it('advanceSession does nothing when the session was already completed', async () => {
+    const [lineUser] = await db
+      .select()
+      .from(lineUsers)
+      .where(eq(lineUsers.id, lineUserRowId));
+    const [form] = await db.select().from(forms).where(eq(forms.id, formId));
+    await startSession(lineUser!, form!);
+    let active = await findActiveSession(lineUserRowId);
+    await advanceSession(lineUser!, form!, active!.session, {
+      kind: 'postback',
+      postbackData: encodePostbackData('category', 'watch'),
+    });
+    active = await findActiveSession(lineUserRowId);
+    const stale = active!.session;
+
+    await advanceSession(lineUser!, form!, stale, {
+      kind: 'text',
+      text: 'ロレックス',
+    });
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
+    const r = await advanceSession(lineUser!, form!, stale, {
+      kind: 'text',
+      text: 'オメガ',
+    });
+
+    expect(r).toEqual({ replyMessages: [], completed: false });
+    const subs = await db
+      .select()
+      .from(submissions)
+      .where(eq(submissions.formId, formId));
+    expect(subs).toHaveLength(1);
+    expect(subs[0]!.answers).toEqual({
+      category: 'watch',
+      brand: 'ロレックス',
+    });
+    expect(info).toHaveBeenCalledWith(
+      '[forms] skipped input superseded by a concurrent input',
+      { lineUserId: lineUserRowId, formId, expectedStep: 'brand' },
+    );
   });
 
   describe('startSession と既存のセッション', () => {
@@ -573,6 +723,44 @@ describe('forms engine', () => {
         .from(submissions)
         .where(eq(submissions.formId, formId));
       expect(subs).toHaveLength(0);
+    });
+
+    it('並行した入力が先にセッションを確定していれば、completed を上書きせず返信しない', async () => {
+      const { lineUser, form, session } = await startOnOriginalSchema();
+      await advanceSession(lineUser, form, session, {
+        kind: 'postback',
+        postbackData: encodePostbackData('category', 'watch'),
+      });
+      // 変更後の定義を読んだ入力が、まだ brand にいるセッションを読む
+      const stale = (await findActiveSession(lineUserRowId))!.session;
+      // その間に、変更前の定義を読んだ別の入力がセッションを確定する
+      await advanceSession(lineUser, form, stale, {
+        kind: 'text',
+        text: 'ロレックス',
+      });
+      const changed = {
+        ...form,
+        schema: {
+          startStep: 'category',
+          steps: {
+            category: sampleSchema.steps.category,
+            complete: sampleSchema.steps.complete,
+          },
+        },
+      };
+      const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
+
+      const r = await advanceSession(lineUser, changed, stale, {
+        kind: 'text',
+        text: 'オメガ',
+      });
+
+      expect(r).toEqual({ replyMessages: [], completed: false });
+      expect(await sessionStatus()).toBe('completed');
+      expect(info).toHaveBeenCalledWith(
+        '[forms] skipped input superseded by a concurrent input',
+        { lineUserId: lineUserRowId, formId, expectedStep: 'brand' },
+      );
     });
   });
 });

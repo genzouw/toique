@@ -71,6 +71,13 @@
       "when": 1797129615106,
       "tag": "0009_special_mentallo",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797315997184,
+      "tag": "0010_curvy_franklin_richards",
+      "breakpoints": true
     }
   ]
 }

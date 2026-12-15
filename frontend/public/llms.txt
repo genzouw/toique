@@ -8,7 +8,7 @@ LINE問い合わせ受付 SaaS のフロントエンドおよびバックエン�
 - Auth: better-auth
 
 ## Key Concepts
-- LINE Webhook Integration: Receives user queries and provides automated or manual responses.
+- LINE Webhook Integration: Receives user queries and provides automated responses.
 - Dynamic Form Engine: JSON schema-driven interactive forms triggered by keywords.
 - Multi-tenant support: Data isolation per tenant.
 
