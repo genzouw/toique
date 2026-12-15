@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router';
 import { ChevronLeft, Trash2 } from 'lucide-react';
-import { api, type Form, type LineChannel } from '../lib/api';
+import { api, ApiError, type Form, type LineChannel } from '../lib/api';
 import FormSchemaBuilder from '../components/FormSchemaBuilder';
 import { ICON_SIZE } from '../lib/icon-size';
 import LoadingButton from '../components/LoadingButton';
@@ -100,6 +100,15 @@ function validateSchema(schema: Record<string, unknown>): string | null {
   }
   if (!hasEnd) return 'end タイプのステップが必要です';
   return null;
+}
+
+/** 保存に失敗したときに画面へ表示する文言 */
+function toSaveErrorMessage(e: unknown): string {
+  // 403 はプランの作成上限。利用者が直せる失敗なので、API の文言をそのまま見せる
+  if (e instanceof ApiError && e.status === 403 && e.serverError) {
+    return e.serverError;
+  }
+  return (e as Error).message;
 }
 
 export default function FormEdit() {
@@ -270,7 +279,7 @@ export default function FormEdit() {
         setForm((prev) => (prev ? { ...prev, name, status } : prev));
       }
     } catch (e) {
-      setError((e as Error).message);
+      setError(toSaveErrorMessage(e));
     } finally {
       setSaving(false);
     }
