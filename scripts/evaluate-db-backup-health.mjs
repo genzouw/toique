@@ -28,30 +28,114 @@
 
 const HOUR_MS = 60 * 60 * 1000;
 
+const statusOf = (execution) => execution?.status ?? {};
+const countOf = (value) => Number(value ?? 0);
+
+function completedCondition(status) {
+  const conditions = Array.isArray(status.conditions) ? status.conditions : [];
+  return conditions.find((c) => c?.type === 'Completed');
+}
+
+function isSucceeded(completed, status) {
+  return (
+    completed?.status === 'True' &&
+    countOf(status.succeededCount) >= 1 &&
+    !(countOf(status.failedCount) > 0)
+  );
+}
+
+function isFailed(completed, status) {
+  return completed?.status === 'False' || countOf(status.failedCount) > 0;
+}
+
 /**
  * 実行の状態を、許可リスト方式で 3 つに分ける。
+ * 判定の分岐は fallow の CRAP (複雑度とカバレッジから求めるリスク) を抑えるため、
+ * 1 つの条件ごとに小さな関数へ分けている。
  * @param {object} execution
  * @returns {'succeeded' | 'failed' | 'running'}
  */
 export function executionState(execution) {
-  const status = execution?.status ?? {};
-  const conditions = Array.isArray(status.conditions) ? status.conditions : [];
-  const completed = conditions.find((c) => c?.type === 'Completed');
-  const failedCount = Number(status.failedCount ?? 0);
-  const succeededCount = Number(status.succeededCount ?? 0);
+  const status = statusOf(execution);
+  const completed = completedCondition(status);
 
-  if (
-    completed?.status === 'True' &&
-    succeededCount >= 1 &&
-    !(failedCount > 0)
-  ) {
-    return 'succeeded';
-  }
-  if (completed?.status === 'False' || failedCount > 0) return 'failed';
+  if (isSucceeded(completed, status)) return 'succeeded';
+  if (isFailed(completed, status)) return 'failed';
   // 完了を示す条件も、完了時刻も無ければ実行中。完了時刻だけがあって成功を確認できない
   // 実行は、成功と見なさず失敗側に倒す。
-  if (status.completionTime) return 'failed';
-  return 'running';
+  return status.completionTime ? 'failed' : 'running';
+}
+
+function problemResult(code, message) {
+  return { problem: true, reasons: [{ code, message }], latest: null };
+}
+
+/**
+ * 開始が最新の実行を返す。開始時刻を読めない実行が 1 件でもあれば null。
+ * @param {unknown[]} executions
+ */
+function latestExecution(executions) {
+  const dated = executions.map((e) => ({
+    execution: e,
+    startedMs: Date.parse(e?.metadata?.creationTimestamp),
+  }));
+  if (dated.some((d) => Number.isNaN(d.startedMs))) return null;
+  return dated.reduce((a, b) => (b.startedMs > a.startedMs ? b : a));
+}
+
+function summarize({ execution, startedMs }, ageHours) {
+  return {
+    name: execution?.metadata?.name ?? '',
+    startedAt: new Date(startedMs).toISOString(),
+    state: executionState(execution),
+    ageHours: Math.round(ageHours * 10) / 10,
+  };
+}
+
+// 以下の 3 つは、異常なら理由を、正常なら null を返す。stale の境界を丸めた値でなく
+// 元の経過時間で判定するため、`ctx.ageHours` は丸めない値を受け取る。
+function staleReason(ctx) {
+  if (!(ctx.ageHours > ctx.maxAgeHours)) return null;
+  return {
+    code: 'stale',
+    message: `最新の実行の開始が ${ctx.latest.ageHours} 時間前で、${ctx.maxAgeHours} 時間より古いです。Cloud Scheduler が起動できていない可能性があります`,
+  };
+}
+
+function failedReason(ctx) {
+  if (ctx.latest.state !== 'failed') return null;
+  return {
+    code: 'failed',
+    message: '最新の実行が失敗した、または成功を確認できません',
+  };
+}
+
+function runningTooLongReason(ctx) {
+  if (ctx.latest.state !== 'running') return null;
+  if (!(ctx.ageHours > ctx.runningTimeoutHours)) return null;
+  return {
+    code: 'running_too_long',
+    message: `最新の実行が ${ctx.latest.ageHours} 時間たっても完了していません (上限 ${ctx.runningTimeoutHours} 時間)`,
+  };
+}
+
+function reasonsFor(ctx) {
+  return [staleReason, failedReason, runningTooLongReason]
+    .map((check) => check(ctx))
+    .filter((reason) => reason !== null);
+}
+
+function inputProblem(now, nowMs, executions) {
+  if (Number.isNaN(nowMs)) {
+    return problemResult('malformed', `判定時刻を読めません: ${String(now)}`);
+  }
+  if (!Array.isArray(executions) || executions.length === 0) {
+    return problemResult(
+      'no_execution',
+      'db-backup の実行が 1 件も見つかりません',
+    );
+  }
+  return null;
 }
 
 /**
@@ -68,57 +152,25 @@ export function evaluateDbBackupHealth({
   runningTimeoutHours,
 }) {
   const nowMs = Date.parse(now);
-  const reasons = [];
-  const add = (code, message) => reasons.push({ code, message });
+  const invalid = inputProblem(now, nowMs, executions);
+  if (invalid !== null) return invalid;
 
-  if (Number.isNaN(nowMs)) {
-    add('malformed', `判定時刻を読めません: ${String(now)}`);
-    return { problem: true, reasons, latest: null };
-  }
-  if (!Array.isArray(executions) || executions.length === 0) {
-    add('no_execution', 'db-backup の実行が 1 件も見つかりません');
-    return { problem: true, reasons, latest: null };
-  }
-
-  const dated = executions.map((e) => ({
-    execution: e,
-    startedMs: Date.parse(e?.metadata?.creationTimestamp),
-  }));
-  if (dated.some((d) => Number.isNaN(d.startedMs))) {
-    add(
+  const found = latestExecution(executions);
+  if (found === null) {
+    return problemResult(
       'malformed',
       '実行の開始時刻 (creationTimestamp) を読めない実行があります',
     );
-    return { problem: true, reasons, latest: null };
   }
 
-  const { execution, startedMs } = dated.reduce((a, b) =>
-    b.startedMs > a.startedMs ? b : a,
-  );
-  const state = executionState(execution);
-  const ageHours = (nowMs - startedMs) / HOUR_MS;
-  const latest = {
-    name: execution?.metadata?.name ?? '',
-    startedAt: new Date(startedMs).toISOString(),
-    state,
-    ageHours: Math.round(ageHours * 10) / 10,
-  };
-
-  if (ageHours > maxAgeHours) {
-    add(
-      'stale',
-      `最新の実行の開始が ${latest.ageHours} 時間前で、${maxAgeHours} 時間より古いです。Cloud Scheduler が起動できていない可能性があります`,
-    );
-  }
-  if (state === 'failed') {
-    add('failed', '最新の実行が失敗した、または成功を確認できません');
-  }
-  if (state === 'running' && ageHours > runningTimeoutHours) {
-    add(
-      'running_too_long',
-      `最新の実行が ${latest.ageHours} 時間たっても完了していません (上限 ${runningTimeoutHours} 時間)`,
-    );
-  }
+  const ageHours = (nowMs - found.startedMs) / HOUR_MS;
+  const latest = summarize(found, ageHours);
+  const reasons = reasonsFor({
+    ageHours,
+    latest,
+    maxAgeHours,
+    runningTimeoutHours,
+  });
   return { problem: reasons.length > 0, reasons, latest };
 }
 
