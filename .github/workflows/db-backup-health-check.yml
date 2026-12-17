@@ -1,0 +1,176 @@
+name: DB Backup Health Check
+
+# Cloud Run Job `db-backup` の失敗・起動漏れを検知して、運営者へ通知する。
+#
+# 通知に Cloud Monitoring を使わない理由:
+#   アラートポリシーは 2027-09-01 以降に課金が始まる予定で (https://cloud.google.com/stackdriver/pricing)、
+#   AGENTS.md §1.4 の「課金が一切発生しないこと」を確認できないため。
+#   公開リポジトリの GitHub Actions は無料なので、実行履歴を毎朝確認して Issue で通知する。
+#
+# 検知するもの:
+#   - 最新の実行が失敗した (消し直しの失敗を含む。失敗してもバックアップはアップロードされる)
+#   - Cloud Scheduler が起動できず、実行が作られなかった (2026-12-08 03:00 JST に実際に起きた)
+#   - 最新の実行が完了しないまま止まっている
+#
+# 判定ロジックは scripts/evaluate-db-backup-health.mjs にあり、ci.yml で回帰テストを実行する。
+# 検査自体は read-only で、`github-deployer` SA が持つ権限 (roles/run.admin) の範囲で動く。
+
+on:
+  schedule:
+    # 毎日 05:07 JST (= 20:07 UTC)。db-backup は 03:00 JST に起動し、再試行を含めても
+    # 1 時間以内に終わる。GitHub の cron は混む毎時 0 分を避ける。
+    - cron: '7 20 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: db-backup-health-check
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # Workload Identity Federation で GCP に認証するため
+  issues: write # 異常を追跡 Issue として作成・追記するため
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  GCP_REGION: ${{ vars.GCP_REGION || 'asia-northeast1' }}
+  CLOUD_RUN_JOB_BACKUP: ${{ vars.CLOUD_RUN_JOB_BACKUP || 'db-backup' }}
+  # 最新の実行の開始がこの時間より古ければ、起動漏れとして検出する
+  MAX_AGE_HOURS: 12
+  # 実行が未完了のままこの時間を超えたら、止まっているとして検出する
+  RUNNING_TIMEOUT_HOURS: 1
+  # 検出結果を集約する Issue の固定タイトル (タイトル一致で再利用)
+  TRACKING_ISSUE_TITLE: '[db-backup-health-check] db-backup の失敗または未実行を検出'
+
+jobs:
+  check:
+    name: Verify the latest db-backup execution
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      # 判定ロジック (scripts/evaluate-db-backup-health.mjs) だけを取得する。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      - name: Validate required repository variables
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
+          GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+        run: |
+          missing=0
+          for v in GCP_PROJECT_ID GCP_PROJECT_NUMBER GCP_SERVICE_ACCOUNT; do
+            if [ -z "${!v}" ]; then
+              echo "::error::Repository variable '$v' is not set. Define it in Settings → Actions → Variables before running this workflow."
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/${{ vars.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Evaluate the latest execution
+        id: evaluate
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+
+          # `gcloud` の出力 (logUri にプロジェクト ID が入る) は公開ログに出さず、ファイルにだけ置く。
+          # 取得に失敗したときは、ここで終了してジョブを失敗させる (「実行 0 件」の正常扱いにしない)。
+          executions_file="$RUNNER_TEMP/executions.json"
+          gcloud run jobs executions list \
+            --job="$CLOUD_RUN_JOB_BACKUP" \
+            --region="$GCP_REGION" \
+            --project="$GCP_PROJECT_ID" \
+            --format=json > "$executions_file"
+
+          verdict_file="$RUNNER_TEMP/verdict.json"
+          jq -n \
+            --slurpfile executions "$executions_file" \
+            --arg now "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+            --argjson maxAgeHours "$MAX_AGE_HOURS" \
+            --argjson runningTimeoutHours "$RUNNING_TIMEOUT_HOURS" \
+            '{executions: $executions[0], now: $now, maxAgeHours: $maxAgeHours, runningTimeoutHours: $runningTimeoutHours}' \
+            | node scripts/evaluate-db-backup-health.mjs > "$verdict_file"
+
+          echo "verdict_file=$verdict_file" >> "$GITHUB_OUTPUT"
+          problem=$(jq -r '.problem' "$verdict_file")
+          echo "problem=$problem" >> "$GITHUB_OUTPUT"
+
+          if [ "$problem" = "true" ]; then
+            jq -r '.reasons[] | "::error::" + .message' "$verdict_file"
+          else
+            echo "The latest db-backup execution succeeded."
+          fi
+          jq -c '.latest' "$verdict_file"
+
+      - name: Create or update tracking issue
+        if: steps.evaluate.outputs.problem == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERDICT_FILE: ${{ steps.evaluate.outputs.verdict_file }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/db-backup-health-check.yml
+        run: |
+          set -euo pipefail
+
+          ts=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
+          body_file="$RUNNER_TEMP/body.md"
+          {
+            echo "Detected at: \`$ts\` (UTC)"
+            echo ""
+            echo "## 検出した異常"
+            echo ""
+            jq -r '.reasons[] | "- `" + .code + "`: " + .message' "$VERDICT_FILE"
+            echo ""
+            echo "## 最新の実行"
+            echo ""
+            jq -r 'if .latest then "- 実行名: `" + .latest.name + "`\n- 開始: `" + .latest.startedAt + "` (" + (.latest.ageHours | tostring) + " 時間前)\n- 状態: `" + .latest.state + "`" else "- 実行が見つかりません" end' "$VERDICT_FILE"
+            echo ""
+            echo "検出した run: $RUN_URL"
+            echo ""
+            echo "## 確認すること"
+            echo ""
+            echo "- \`failed\` → Cloud Run Jobs の実行ログ。取り消されたメッセージの消し直しに失敗した場合も、バックアップはアップロードされたうえで非 0 で終了する (\`docs/backup.md\`)"
+            echo "- \`stale\` → Cloud Scheduler \`db-backup-daily\` のログ。起動が 5xx で失敗していないか"
+            echo "- \`running_too_long\` → 実行が止まっていないか。タイムアウトは 600 秒"
+            echo "- 手動で取り直すとき: \`gcloud run jobs execute db-backup --region=<GCP_REGION> --project=<GCP_PROJECT_ID>\`"
+            echo ""
+            echo "_この Issue は [db-backup-health-check]($WORKFLOW_URL) によって自動更新されます。原因を解消したら手動で close してください。_"
+          } > "$body_file"
+
+          # 同タイトルの open issue があるか
+          existing=$(gh issue list --state open --search "in:title \"$TRACKING_ISSUE_TITLE\"" --limit 100 --json number,title \
+            | jq -r --arg title "$TRACKING_ISSUE_TITLE" '.[] | select(.title == $title) | .number' | head -n1)
+
+          if [ -n "$existing" ]; then
+            echo "Updating existing issue #$existing"
+            gh issue comment "$existing" --body-file "$body_file"
+          else
+            echo "Creating new issue"
+            gh issue create \
+              --title "$TRACKING_ISSUE_TITLE" \
+              --body-file "$body_file" \
+              --label "bug"
+          fi
+
+      # 異常を検出した run は、Issue を作れた場合も失敗にする
+      # (Actions の失敗通知と workflow-health-check.yml の検知にも掛かる)。
+      - name: Fail when a problem was detected
+        if: steps.evaluate.outputs.problem == 'true'
+        run: exit 1
