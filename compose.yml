@@ -125,15 +125,14 @@ services:
       context: ./backup
       dockerfile: Dockerfile
     environment:
-      POSTGRES_HOST: db
-      POSTGRES_USER: toique
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-toique}
-      POSTGRES_DB: toique
-      POSTGRES_PORT: 5432
-      GCS_BUCKET: ${GCS_BUCKET:-""}
-      GOOGLE_APPLICATION_CREDENTIALS: /root/.config/gcloud/application_default_credentials.json
+      # backup.sh は DATABASE_URL だけを読む (POSTGRES_* は読まれない)
+      DATABASE_URL: postgresql://toique:toique@db:5432/toique
+      GCS_BUCKET: ${GCS_BUCKET:-}
+      # コンテナの実行ユーザー backup (uid 1001) のホーム配下に置く。
+      # /root 配下は root 以外が辿れず、認証情報を読めない。
+      GOOGLE_APPLICATION_CREDENTIALS: /home/backup/.config/gcloud/application_default_credentials.json
     volumes:
-      - ${CLOUDSDK_CONFIG:-${HOME}/.config/gcloud}/application_default_credentials.json:/root/.config/gcloud/application_default_credentials.json:ro
+      - ${CLOUDSDK_CONFIG:-${HOME}/.config/gcloud}/application_default_credentials.json:/home/backup/.config/gcloud/application_default_credentials.json:ro
     depends_on:
       db:
         condition: service_healthy
