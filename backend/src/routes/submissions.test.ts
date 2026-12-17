@@ -9,7 +9,11 @@ import {
   forms,
   submissions,
 } from '../schema.js';
-import submissionsRoute, { escapeCsv, toCsvValue } from './submissions.js';
+import submissionsRoute, {
+  collectExtraAnswerKeys,
+  escapeCsv,
+  toCsvValue,
+} from './submissions.js';
 import type { FormSchema } from '../lib/forms/types.js';
 
 test('escapeCsv prevents formula injection', () => {
@@ -61,6 +65,32 @@ test('toCsvValue normalizes unknown values to CsvExportableValue', () => {
   // 想定外の object / array は JSON 文字列化してフォールバック
   expect(toCsvValue({ a: 1 })).toBe('{"a":1}');
   expect(toCsvValue([1, 2, 3])).toBe('[1,2,3]');
+});
+
+test('collectExtraAnswerKeys returns keys missing from the known keys in ascending order', () => {
+  expect(
+    collectExtraAnswerKeys(
+      [
+        { category: 'watch', zeta: 'z', old_brand: 'Rolex' },
+        { category: 'bag', alpha: 'a', old_brand: 'Hermes' },
+      ],
+      ['category'],
+    ),
+  ).toEqual(['alpha', 'old_brand', 'zeta']);
+});
+
+test('collectExtraAnswerKeys returns an empty array when every key is known', () => {
+  expect(collectExtraAnswerKeys([{ a: '1' }, {}], ['a', 'b'])).toEqual([]);
+  expect(collectExtraAnswerKeys([], ['a'])).toEqual([]);
+});
+
+test('collectExtraAnswerKeys ignores answers that are not plain objects', () => {
+  expect(
+    collectExtraAnswerKeys(
+      [null, undefined, 'text', 42, ['x', 'y'], { legacy: '1' }],
+      [],
+    ),
+  ).toEqual(['legacy']);
 });
 
 const sampleSchema: FormSchema = {
@@ -289,6 +319,69 @@ describe('submissions route', () => {
 
     // 2 行目 — 欠落 note は空文字列、orphan も空
     expect(lines[2]!.endsWith(',,')).toBe(true);
+  });
+
+  it('GET /export appends answer keys that are no longer in the form schema', async () => {
+    // 項目名変更前の回答は旧キー (old_brand) を持ち、現在の schema には brand しかない
+    await db.insert(submissions).values([
+      {
+        tenantId,
+        formId,
+        lineUserId: lineUserRowId,
+        answers: { category: 'watch', brand: 'Omega', note: 'new' },
+        status: 'new',
+        submittedAt: new Date('2026-04-17T10:00:00Z'),
+      },
+      {
+        tenantId,
+        formId,
+        lineUserId: lineUserRowId,
+        answers: { category: 'bag', old_brand: 'Hermes', old_memo: 'a,b' },
+        status: 'done',
+        submittedAt: new Date('2026-04-15T10:00:00Z'),
+      },
+    ]);
+
+    const app = buildApp();
+    const res = await app.request(
+      `/api/v1/submissions/export?formId=${formId}`,
+    );
+    expect(res.status).toBe(200);
+    const text = new TextDecoder('utf-8').decode(
+      new Uint8Array(await res.arrayBuffer()),
+    );
+    const lines = text.split('\r\n');
+    expect(lines).toHaveLength(3);
+    // 現在の schema の列の後ろに、回答にだけあるキーが昇順で並ぶ
+    expect(lines[0]).toBe(
+      '受信日時,ステータス,category,brand,note,orphan,old_brand,old_memo',
+    );
+    // 新しい回答は旧キーの列が空
+    expect(lines[1]).toBe('2026-04-17T10:00:00.000Z,new,watch,Omega,new,,,');
+    // 古い回答は旧キーの値が出る (新しいキーの列は空)
+    expect(lines[2]).toBe('2026-04-15T10:00:00.000Z,done,bag,,,,Hermes,"a,b"');
+  });
+
+  it('GET /export keeps the original columns when no answer has extra keys', async () => {
+    await db.insert(submissions).values({
+      tenantId,
+      formId,
+      lineUserId: lineUserRowId,
+      answers: { category: 'watch' },
+      status: 'new',
+      submittedAt: new Date('2026-04-17T10:00:00Z'),
+    });
+
+    const app = buildApp();
+    const res = await app.request(
+      `/api/v1/submissions/export?formId=${formId}`,
+    );
+    const text = new TextDecoder('utf-8').decode(
+      new Uint8Array(await res.arrayBuffer()),
+    );
+    expect(text.split('\r\n')[0]).toBe(
+      '受信日時,ステータス,category,brand,note,orphan',
+    );
   });
 
   it('GET /export preserves numeric values without formula-injection escape', async () => {
