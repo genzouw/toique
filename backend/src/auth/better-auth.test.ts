@@ -7,10 +7,9 @@ import { auth } from './better-auth.js';
 import db from '../db.js';
 
 // better-auth はセッション Cookie の署名を検証してからトークンで DB を引くため、署名付きの値を作る
-function signedCookie(value: string): string {
-  const signature = createHmac('sha256', process.env.BETTER_AUTH_SECRET!)
-    .update(value)
-    .digest('base64');
+async function signedCookie(value: string): Promise<string> {
+  const { secret } = await auth.$context;
+  const signature = createHmac('sha256', secret).update(value).digest('base64');
   return encodeURIComponent(`${value}.${signature}`);
 }
 
@@ -48,7 +47,7 @@ describe('better-auth のログ出力', () => {
     await auth.api
       .getSession({
         headers: new Headers({
-          cookie: `better-auth.session_token=${signedCookie(TOKEN)}`,
+          cookie: `better-auth.session_token=${await signedCookie(TOKEN)}`,
         }),
       })
       .catch(() => {});
