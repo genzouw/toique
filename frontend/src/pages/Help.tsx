@@ -286,6 +286,11 @@ graph TD
             <li>
               <strong>応答メッセージ</strong> を オフ（Toique で制御するため）
             </li>
+            <li>
+              LINE Official Account Manager
+              のチャットで返信する、または受信した画像を確認する場合は、
+              <strong>チャット</strong> を オン
+            </li>
           </ol>
         </Section>
 
@@ -411,12 +416,15 @@ graph TD
           <p>
             LINEユーザーがフォームを完了すると、
             <Link to="/submissions" className="underline">
-              問い合わせ
+              フォーム回答
             </Link>{' '}
             に記録されます。
           </p>
           <ul className="list-disc pl-5 space-y-1">
-            <li>受信日時・フォーム名・ステータス・回答内容を一覧表示</li>
+            <li>
+              受信日時・フォーム名・ステータス・回答内容を、最新 100
+              件まで一覧表示
+            </li>
             <li>
               ステータス: <code className="text-xs">new</code> /{' '}
               <code className="text-xs">in_review</code> /{' '}
@@ -427,12 +435,12 @@ graph TD
 
         <Section icon={MessageSquare} title="6. 受信メッセージ" id="messages">
           <p>
-            フォームを介さないメッセージも含め、LINEから受信した全イベントの raw
-            ログは{' '}
+            フォームを介さないメッセージも含め、LINEから受信したイベントは{' '}
             <Link to="/messages" className="underline">
               受信メッセージ
             </Link>{' '}
-            で確認できます。
+            で、最新 100
+            件まで確認できます。受信時刻・イベント・メッセージ種別・テキストを表示します。
           </p>
           <ul className="list-disc pl-5 space-y-1">
             <li>message / follow / unfollow / postback イベント</li>

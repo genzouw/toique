@@ -77,11 +77,11 @@ const articles: FaqArticle[] = [
     question: 'LINE Developers Console の設定で詰まったときは？',
     answerParagraphs: [
       'LINE Developers Console の画面は UI 変更が頻繁に行われるため、手順通りに進まないケースがあります。ヘルプガイドの「LINE 公式アカウントの接続」に図解入りの最新手順をまとめていますので、まずはそちらをご覧ください。',
-      '特に詰まりやすいポイントは「応答設定」の自動応答メッセージを OFF にし忘れるケースです。LINE Official Account Manager の「応答設定」で、あいさつメッセージと応答メッセージを OFF にする必要があります。',
+      '特に詰まりやすいポイントは「応答設定」の自動応答メッセージを OFF にし忘れるケースです。LINE Official Account Manager の「応答設定」で、あいさつメッセージと応答メッセージを OFF にする必要があります。LINE Official Account Manager のチャットで返信する、または受信した画像を確認する場合は、チャットを ON にしてください。',
       'それでも解決しない場合は、スクリーンショットを添えてお問い合わせフォームからご連絡いただければ、Toique サポートチームが個別にお手伝いします。',
     ],
     relatedSlugs: ['line-webhook-url', 'line-official-account-required'],
-    updatedAt: '2026-04-23',
+    updatedAt: '2026-12-18',
   },
   {
     slug: 'line-multi-channel',
@@ -90,10 +90,9 @@ const articles: FaqArticle[] = [
     answerParagraphs: [
       'はい、1 つの組織（テナント）で複数の LINE 公式アカウント（チャネル）を登録・管理できます。Free プランでは 1 チャネル、Pro プランでは 5 チャネルまで連携可能です。',
       'フォームごとに対象チャネルを指定できるため、店舗別・ブランド別に異なるフォームを運用することも可能です。',
-      '受信したメッセージや問い合わせは一覧画面でチャネル単位にフィルタリングして確認できます。',
     ],
     relatedSlugs: ['line-channel-shared', 'pricing-free-limits'],
-    updatedAt: '2026-04-23',
+    updatedAt: '2026-12-18',
   },
 ];
 
