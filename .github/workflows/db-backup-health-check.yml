@@ -12,7 +12,7 @@ name: DB Backup Health Check
 #   - 直近 48 時間で、実行の間隔が MAX_AGE_HOURS より空いた (チェックの起動が遅れ、判定の前に
 #     次の実行が始まった場合の、前日の欠落)
 #   - Cloud Scheduler が起動できず、実行が作られなかった (2026-12-08 03:00 JST に実際に起きた)
-#   - 最新の実行が完了しないまま止まっている
+#   - 直近 48 時間に始まった実行が、完了しないまま止まっている
 #
 # 判定ロジックは scripts/evaluate-db-backup-health.mjs にあり、ci.yml で回帰テストを実行する。
 # 検査自体は read-only で、`github-deployer` SA が持つ権限 (roles/run.admin) の範囲で動く。
@@ -52,7 +52,7 @@ env:
 
 jobs:
   check:
-    name: Verify the latest db-backup execution
+    name: Verify db-backup executions
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -90,7 +90,7 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      - name: Evaluate the latest execution
+      - name: Evaluate db-backup executions
         id: evaluate
         env:
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
@@ -131,7 +131,7 @@ jobs:
           if [ "$problem" = "true" ]; then
             jq -r '.reasons[] | "::error::" + .message' "$verdict_file"
           else
-            echo "The latest db-backup execution succeeded."
+            echo "No problem found in the db-backup executions."
           fi
           jq -c '.latest' "$verdict_file"
 

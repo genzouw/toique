@@ -157,7 +157,7 @@ GitHub Actions の `db-backup-health-check.yml` が 1 日 1 回、`db-backup` �
 | 直近 48 時間で、実行の間隔が 25 時間より空いた（前日の欠落）                         | `gap`                        |
 | 実行が 1 件も無い、または時刻を読めない                                              | `no_execution` / `malformed` |
 
-- 判定は「最新の実行が最近に始まり、`Completed` が `True` で、成功したタスクがある」場合だけを正常とします。判定ロジックは `scripts/evaluate-db-backup-health.mjs` にあり、`ci.yml` で回帰テストを実行します。
+- 上の表のどれにも当たらない場合だけを正常とします。完了した実行は、`Completed` が `True` で成功したタスクがあるものだけを成功とみなします。判定ロジックは `scripts/evaluate-db-backup-health.mjs` にあり、`ci.yml` で回帰テストを実行します。
 - 実行に使う SA は `github-deployer` で、権限は `roles/run.admin` の範囲です。確認だけを行い、ジョブや Scheduler は変更しません。
 - `stale` の閾値は、バックアップの間隔（24 時間）より長くしています。チェックの起動が遅れても、正常な状態を異常にしないためです。
 - チェックの起動が約 22 時間以上遅れて、次の `db-backup` の実行が最新になっても、直近 48 時間の失敗と欠落（`failed` / `gap`）は検出します。範囲は `LOOKBACK_HOURS` で、失敗や欠落は発生から 48 時間のあいだ、毎日のチェックで検出し続けます。

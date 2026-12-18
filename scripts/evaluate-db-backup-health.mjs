@@ -7,17 +7,17 @@
  * 切り出し、`scripts/evaluate-db-backup-health.test.mjs` を `ci.yml` で実行する。
  * `gcloud` の呼び出しと Issue の作成はワークフロー側に残す。
  *
- * 判定は許可リスト方式にする。「最新の実行が最近に始まり、Completed が True で成功した」
- * 場合だけを正常とし、それ以外 (失敗・長時間の実行中・実行の欠落・想定外の形の入力) は
- * すべて異常にする。失敗時の JSON の形を推測して異常を列挙すると、推測が外れたときに
- * 失敗を見逃すため。
+ * 実行の状態は許可リスト方式で判定する。Completed が True で成功したタスクがある実行だけを
+ * 成功とし、完了したのに成功を確認できない実行は失敗にする。失敗時の JSON の形を推測して
+ * 異常を列挙すると、推測が外れたときに失敗を見逃すため。
+ * 正常とするのは、下の「異常の種類」のどれにも当たらない場合だけ。
  *
  * 異常の種類:
  *   - no_execution:  実行が 1 件も無い (実行の一覧が空、または配列でない)
- *   - malformed:     最新の実行の時刻を読めない、または now が不正
+ *   - malformed:     開始時刻を読めない実行がある、または now か lookbackHours が不正
  *   - stale:         最新の実行の開始が maxAgeHours より古い (Scheduler が起動できなかった等)
- *   - failed:        最新の実行が失敗した、または成功を確認できない
- *   - running_too_long: 実行が runningTimeoutHours を超えても完了していない
+ *   - failed:        直近 lookbackHours の実行が失敗した、または成功を確認できない
+ *   - running_too_long: 直近 lookbackHours の実行が runningTimeoutHours を超えても完了していない
  *   - gap:           直近 lookbackHours の中で、実行の間隔が maxAgeHours より空いた (前日の欠落)
  *
  * `failed` と `running_too_long` は最新の実行だけでなく、直近 lookbackHours の全ての実行を見る。
@@ -102,7 +102,7 @@ function summarize({ execution, startedMs }, ageHours) {
   };
 }
 
-// 以下の 3 つは、異常なら理由を、正常なら null を返す。stale の境界を丸めた値でなく
+// 以下の *Reason 関数は、異常なら理由を、正常なら null を返す。stale の境界を丸めた値でなく
 // 元の経過時間で判定するため、`ctx.ageHours` は丸めない値を受け取る。
 function staleReason(ctx) {
   if (!(ctx.ageHours > ctx.maxAgeHours)) return null;
