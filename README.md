@@ -259,11 +259,12 @@ curl -s http://localhost:3000/api/v1/messages | jq
 
 ### CI / CD
 
-| Workflow           | 目的                                                                           |
-| ------------------ | ------------------------------------------------------------------------------ |
-| `ci.yml`           | frontend / backend の lint / typecheck / format / test / build (Docker ベース) |
-| `deploy.yml`       | Cloud Run / Cloudflare Pages へのデプロイ                                      |
-| `restore-test.yml` | DB バックアップの月次復旧検証                                                  |
+| Workflow                     | 目的                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------ |
+| `ci.yml`                     | frontend / backend の lint / typecheck / format / test / build (Docker ベース) |
+| `deploy.yml`                 | Cloud Run / Cloudflare Pages へのデプロイ                                      |
+| `restore-test.yml`           | DB バックアップの月次復旧検証                                                  |
+| `db-backup-health-check.yml` | DB バックアップの失敗・起動漏れの日次検知。異常は Issue で通知                 |
 
 ### 静的解析・セキュリティスキャン
 

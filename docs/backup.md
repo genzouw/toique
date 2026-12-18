@@ -136,6 +136,25 @@ docker compose exec db pg_dump -U toique toique | gzip > backup.sql.gz
    psql -h <host> -p <port> -U <user> -d <db> -f <filename>.sql
    ```
 
+## 失敗・起動漏れの通知
+
+GitHub Actions の `db-backup-health-check.yml` が 1 日 1 回、`db-backup` の最新の実行を確認します。schedule の指定は 05:07 JST ですが、GitHub Actions の起動は数時間遅れることがあります。次のいずれかに当たると、固定タイトルの Issue（`[db-backup-health-check] db-backup の失敗または未実行を検出`）を作成し、すでに開いていれば追記します。Issue の作成時と追記時にリポジトリオーナーを担当者にするため、リポジトリを Watch していなくても、作成と追記が GitHub の通知の対象になります。同じ run は失敗にもなります。
+
+| 検知するもの                                                               | 理由コード                   |
+| -------------------------------------------------------------------------- | ---------------------------- |
+| 最新の実行が失敗した、または成功を確認できない（消し直しの失敗を含む）     | `failed`                     |
+| 最新の実行の開始が 25 時間より古い（Cloud Scheduler が起動できなかった等） | `stale`                      |
+| 最新の実行が 1 時間たっても完了していない                                  | `running_too_long`           |
+| 実行が 1 件も無い、または時刻を読めない                                    | `no_execution` / `malformed` |
+
+- 判定は「最新の実行が最近に始まり、`Completed` が `True` で、成功したタスクがある」場合だけを正常とします。判定ロジックは `scripts/evaluate-db-backup-health.mjs` にあり、`ci.yml` で回帰テストを実行します。
+- 実行に使う SA は `github-deployer` で、権限は `roles/run.admin` の範囲です。確認だけを行い、ジョブや Scheduler は変更しません。
+- `stale` の閾値は、バックアップの間隔（24 時間）より長くしています。チェックの起動が遅れても、正常な状態を異常にしないためです。
+- チェックの起動が約 22 時間以上遅れると、次の `db-backup` の実行が最新になり、前日の欠落や失敗は検出できません。
+- Issue は自動では close されません。原因を解消したら手動で close してください。
+- Cloud Monitoring のアラートポリシーは使いません。2027-09-01 以降に課金が始まる予定で（[Google Cloud の料金ページ](https://cloud.google.com/stackdriver/pricing)）、`AGENTS.md` の方針（課金が一切発生しないこと）を確認できないためです。
+- 月次リストアテストは、バックアップの有無と中身を確認するもので、ジョブの終了コードは見ません。
+
 ## 月次リストアテスト
 
 バックアップの信頼性を担保するため、毎月 1 日に GCS から最新バックアップをダウンロードし、テスト用データベースへのリストアを自動検証しています。
