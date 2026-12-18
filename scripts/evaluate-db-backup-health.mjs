@@ -20,7 +20,7 @@
  *   - running_too_long: 最新の実行が runningTimeoutHours を超えても完了していない
  *
  * CLI (ワークフローからの呼び出し):
- *   stdin:  {"executions": [...], "now": "2026-12-17T20:07:00Z", "maxAgeHours": 12, "runningTimeoutHours": 1}
+ *   stdin:  {"executions": [...], "now": "2026-12-17T20:07:00Z", "maxAgeHours": 25, "runningTimeoutHours": 1}
  *   stdout: {"problem": boolean, "reasons": [{"code": string, "message": string}], "latest": {...} | null}
  *   `latest` には名前・開始時刻・状態だけを入れる。公開リポジトリの Actions ログと Issue に
  *   載るため、`logUri` (プロジェクト ID を含む) などの元の JSON は出さない。

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   evaluateDbBackupHealth,
@@ -187,6 +188,32 @@ describe('evaluateDbBackupHealth', () => {
       executions: [execution],
     });
     expect(JSON.stringify(result)).not.toContain('secret');
+  });
+});
+
+describe('ワークフローの MAX_AGE_HOURS', () => {
+  const workflow = readFileSync(
+    new URL('../.github/workflows/db-backup-health-check.yml', import.meta.url),
+    'utf8',
+  );
+  const maxAgeHours = Number(
+    workflow.match(/^ {2}MAX_AGE_HOURS: (\d+)$/m)?.[1],
+  );
+  const evaluateAt = (now) =>
+    evaluateDbBackupHealth({
+      ...base,
+      maxAgeHours,
+      now,
+      executions: [succeeded('db-backup-ok', '2026-12-06T18:00:02Z')],
+    });
+
+  // schedule の遅れや手動実行で、チェックは次の db-backup の直前まで後ろにずれうる
+  it('次の起動の直前にチェックしても、正常な状態を stale にしない', () => {
+    expect(evaluateAt('2026-12-07T17:59:59Z').problem).toBe(false);
+  });
+
+  it('次の起動が欠けたら、定刻のチェックで stale にする (2026-12-08 の欠落)', () => {
+    expect(codes(evaluateAt('2026-12-07T20:07:00Z'))).toEqual(['stale']);
   });
 });
 

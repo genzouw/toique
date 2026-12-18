@@ -19,6 +19,7 @@ on:
   schedule:
     # 毎日 05:07 JST (= 20:07 UTC)。db-backup は 03:00 JST に起動し、再試行を含めても
     # 1 時間以内に終わる。GitHub の cron は混む毎時 0 分を避ける。
+    # schedule の起動は数時間遅れることがある。判定の閾値は起動時刻に依存させない。
     - cron: '7 20 * * *'
   workflow_dispatch:
 
@@ -35,8 +36,10 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   GCP_REGION: ${{ vars.GCP_REGION || 'asia-northeast1' }}
   CLOUD_RUN_JOB_BACKUP: ${{ vars.CLOUD_RUN_JOB_BACKUP || 'db-backup' }}
-  # 最新の実行の開始がこの時間より古ければ、起動漏れとして検出する
-  MAX_AGE_HOURS: 12
+  # 最新の実行の開始がこの時間より古ければ、起動漏れとして検出する。
+  # db-backup は 24 時間ごとに起動するため、正常なら経過時間は約 24 時間を超えない。
+  # 短くすると、チェックの起動が遅れた日や手動実行で、正常でも起動漏れと判定する。
+  MAX_AGE_HOURS: 25
   # 実行が未完了のままこの時間を超えたら、止まっているとして検出する
   RUNNING_TIMEOUT_HOURS: 1
   # 検出結果を集約する Issue の固定タイトル (タイトル一致で再利用)
