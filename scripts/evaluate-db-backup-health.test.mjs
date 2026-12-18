@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import {
   evaluateDbBackupHealth,
   executionState,
@@ -185,6 +187,27 @@ describe('evaluateDbBackupHealth', () => {
       executions: [execution],
     });
     expect(JSON.stringify(result)).not.toContain('secret');
+  });
+});
+
+describe('CLI', () => {
+  // ワークフローは `node` で起動するため、bun の import ではなく子プロセスで確かめる
+  it('node で起動すると、stdin の入力を判定して stdout に JSON を出す', () => {
+    const script = fileURLToPath(
+      new URL('./evaluate-db-backup-health.mjs', import.meta.url),
+    );
+    const proc = spawnSync('node', [script], {
+      input: JSON.stringify({
+        ...base,
+        now: '2026-12-17T20:07:00Z',
+        executions: [failed('db-backup-bad', '2026-12-17T18:00:02Z')],
+      }),
+      encoding: 'utf8',
+    });
+    expect(proc.status).toBe(0);
+    const result = JSON.parse(proc.stdout);
+    expect(result.problem).toBe(true);
+    expect(codes(result)).toEqual(['failed']);
   });
 });
 

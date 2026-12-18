@@ -108,7 +108,15 @@ jobs:
             | node scripts/evaluate-db-backup-health.mjs > "$verdict_file"
 
           echo "verdict_file=$verdict_file" >> "$GITHUB_OUTPUT"
-          problem=$(jq -r '.problem' "$verdict_file")
+          problem=$(jq -r '.problem | tostring' "$verdict_file")
+          # 判定結果が空・想定外のときは「正常」に倒さず、ステップを失敗させる
+          case "$problem" in
+            true | false) ;;
+            *)
+              echo "::error::判定結果を読めません"
+              exit 1
+              ;;
+          esac
           echo "problem=$problem" >> "$GITHUB_OUTPUT"
 
           if [ "$problem" = "true" ]; then
