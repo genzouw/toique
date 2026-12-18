@@ -29,8 +29,10 @@ async function processEvents(
     //   再送が届くと、古い入力がその時点のステップの回答になる（キャンセル語・トリガー語・unfollow も状態を壊す）。
     //   打ち直した入力は webhookEventId が別なので、重複の排除では防げない
     // その代わり、元の配信が保存の前に失敗したイベントは、再送されても取り戻せない。この損失は受け入れている (#1291)。
-    // ログ [line-webhook] skipped redelivered event の webhookEventId が inbound_messages.webhook_event_id に無ければ、
-    // そのイベントは失われた可能性がある（元の配信が処理中の場合を除く）。実際に出たら、この分岐を見直す。
+    // ログ [line-webhook] skipped redelivered event のうち type が message / postback / follow / unfollow のもので、
+    // webhookEventId が inbound_messages.webhook_event_id に無ければ、そのイベントは失われた可能性がある。
+    // ただし、元の配信が処理中の場合と、webhook_event_id を持たない行に保存済みの場合を除く。
+    // join など inbound_messages に保存しない種類は対象外。実際に出たら、この分岐を見直す。
     // unsend は例外で、再送も処理する。何度実行しても結果が変わらず、
     // 読み飛ばすと取り消されたメッセージの本文が残るため。
     if (
