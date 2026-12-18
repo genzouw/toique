@@ -8,7 +8,9 @@ name: DB Backup Health Check
 #   公開リポジトリの GitHub Actions は無料なので、実行履歴を毎朝確認して Issue で通知する。
 #
 # 検知するもの:
-#   - 最新の実行が失敗した (消し直しの失敗を含む。失敗してもバックアップはアップロードされる)
+#   - 直近 48 時間に失敗した実行がある (消し直しの失敗を含む。失敗してもバックアップはアップロードされる)
+#   - 直近 48 時間で、実行の間隔が MAX_AGE_HOURS より空いた (チェックの起動が遅れ、判定の前に
+#     次の実行が始まった場合の、前日の欠落)
 #   - Cloud Scheduler が起動できず、実行が作られなかった (2026-12-08 03:00 JST に実際に起きた)
 #   - 最新の実行が完了しないまま止まっている
 #
@@ -40,6 +42,9 @@ env:
   # db-backup は 24 時間ごとに起動するため、正常なら経過時間は約 24 時間を超えない。
   # 短くすると、チェックの起動が遅れた日や手動実行で、正常でも起動漏れと判定する。
   MAX_AGE_HOURS: 25
+  # failed / running_too_long / gap を調べる範囲。schedule が 22 時間以上遅れて、次の実行が
+  # 最新になっても、前日の失敗と欠落が範囲に入るよう、実行の間隔 (24 時間) の 2 倍にする。
+  LOOKBACK_HOURS: 48
   # 実行が未完了のままこの時間を超えたら、止まっているとして検出する
   RUNNING_TIMEOUT_HOURS: 1
   # 検出結果を集約する Issue の固定タイトル (タイトル一致で再利用)
@@ -107,7 +112,8 @@ jobs:
             --arg now "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
             --argjson maxAgeHours "$MAX_AGE_HOURS" \
             --argjson runningTimeoutHours "$RUNNING_TIMEOUT_HOURS" \
-            '{executions: $executions[0], now: $now, maxAgeHours: $maxAgeHours, runningTimeoutHours: $runningTimeoutHours}' \
+            --argjson lookbackHours "$LOOKBACK_HOURS" \
+            '{executions: $executions[0], now: $now, maxAgeHours: $maxAgeHours, runningTimeoutHours: $runningTimeoutHours, lookbackHours: $lookbackHours}' \
             | node scripts/evaluate-db-backup-health.mjs > "$verdict_file"
 
           echo "verdict_file=$verdict_file" >> "$GITHUB_OUTPUT"
@@ -157,9 +163,10 @@ jobs:
             echo ""
             echo "## 確認すること"
             echo ""
-            echo "- \`failed\` → Cloud Run Jobs の実行ログ。取り消されたメッセージの消し直しに失敗した場合も、バックアップはアップロードされたうえで非 0 で終了する (\`docs/backup.md\`)"
+            echo "- \`failed\` → 理由に書かれた実行の Cloud Run Jobs の実行ログ。取り消されたメッセージの消し直しに失敗した場合も、バックアップはアップロードされたうえで非 0 で終了する (\`docs/backup.md\`)"
+            echo "- \`gap\` → 実行の間隔が空いた日の Cloud Scheduler \`db-backup-daily\` のログ。その日のバックアップが無いため、手動で取り直す"
             echo "- \`stale\` → Cloud Scheduler \`db-backup-daily\` のログ。起動が 5xx で失敗していないか"
-            echo "- \`running_too_long\` → 実行が止まっていないか。タイムアウトは 600 秒"
+            echo "- \`running_too_long\` → 理由に書かれた実行が止まっていないか。タイムアウトは 600 秒"
             echo "- 手動で取り直すとき: \`gcloud run jobs execute db-backup --region=<GCP_REGION> --project=<GCP_PROJECT_ID>\`"
             echo ""
             echo "_この Issue は [db-backup-health-check]($WORKFLOW_URL) によって自動更新されます。原因を解消したら手動で close してください。_"
