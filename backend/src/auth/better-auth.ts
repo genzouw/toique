@@ -1,5 +1,5 @@
 import { betterAuth } from 'better-auth';
-import { isAPIError } from 'better-auth/api';
+import { createAuthMiddleware, isAPIError } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import db from '../db.js';
 import * as schema from '../schema.js';
@@ -103,19 +103,17 @@ export const auth = betterAuth({
   logger: {
     log: (level, message, ...args) => logger[level](message, ...args),
   },
-  onAPIError: {
-    // 既定の onError は、message に column・table などを含む例外を message の文字列だけで記録する。
-    // DrizzleQueryError の message は SQL とパラメータの値を含み、文字列では整形できないため、
-    // 例外そのものを logger.ts へ渡す。既定のログレベル（warn）で出ていた 500 と想定外の例外だけを記録する。
-    onError: (error) => {
-      if (isAPIError(error)) {
-        if (error.status === 'INTERNAL_SERVER_ERROR') {
-          logger.error('[auth] INTERNAL_SERVER_ERROR', error);
-        }
-        return;
+  // 既定の onError や onAPIError.onError を使うと、better-call の router が APIError 以外の例外を
+  // console.error で生のまま出力する。投げ直させて、app.onError（lib/error-handlers.ts）で記録する。
+  onAPIError: { throw: true },
+  // throw: true では better-auth が API エラーを記録しないため、500 の APIError はここで記録する
+  hooks: {
+    after: createAuthMiddleware(async (ctx) => {
+      const { returned } = ctx.context;
+      if (isAPIError(returned) && returned.status === 'INTERNAL_SERVER_ERROR') {
+        logger.error('[auth] INTERNAL_SERVER_ERROR', returned);
       }
-      logger.error('[auth] unexpected error', error);
-    },
+    }),
   },
   trustedOrigins: [...allowedOrigins],
   advanced: {
