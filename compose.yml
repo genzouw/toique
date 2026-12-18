@@ -128,9 +128,12 @@ services:
       # backup.sh は DATABASE_URL だけを読む (POSTGRES_* は読まれない)
       DATABASE_URL: postgresql://toique:toique@db:5432/toique
       GCS_BUCKET: ${GCS_BUCKET:-}
-      # コンテナの実行ユーザー backup (uid 1001) のホーム配下に置く。
-      # /root 配下は root 以外が辿れず、認証情報を読めない。
-      GOOGLE_APPLICATION_CREDENTIALS: /home/backup/.config/gcloud/application_default_credentials.json
+      # 下の認証情報のマウント先は、親ディレクトリが root 所有で作られ backup ユーザー (uid 1001) が書けない。
+      # そのため gcloud の設定ディレクトリは /tmp に置く。
+      CLOUDSDK_CONFIG: /tmp/gcloud
+      # gcloud は GOOGLE_APPLICATION_CREDENTIALS を読まないため、認証情報のファイルを直接指定する。
+      # /root 配下は root 以外が辿れないので、backup ユーザーのホーム配下にマウントする。
+      CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: /home/backup/.config/gcloud/application_default_credentials.json
     volumes:
       - ${CLOUDSDK_CONFIG:-${HOME}/.config/gcloud}/application_default_credentials.json:/home/backup/.config/gcloud/application_default_credentials.json:ro
     depends_on:
