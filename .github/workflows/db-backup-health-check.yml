@@ -174,7 +174,10 @@ jobs:
             gh issue comment "$existing" --body-file "$body_file"
           else
             echo "Creating new issue"
+            # Watch していないと bot の Issue は通知されないため、オーナーを担当者にする
+            # (担当者は、以後の追記も通知の対象になる)。
             gh issue create \
+              --assignee "$GITHUB_REPOSITORY_OWNER" \
               --title "$TRACKING_ISSUE_TITLE" \
               --body-file "$body_file" \
               --label "bug"
