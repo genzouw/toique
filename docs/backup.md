@@ -108,6 +108,8 @@ gcloud auth application-default login
 
 ### 実行
 
+> **注意**: `GCS_BUCKET` には検証用のバケットを指定してください。本番のバックアップ先（`<GCP_PROJECT_ID>-db-backups`）へ開発 DB のダンプを上げると、リストアテストが最新のバックアップとして扱うことがあります。
+
 ```bash
 # GCS にアップロードする場合
 GCS_BUCKET=<bucket> docker compose run --rm backup
