@@ -172,6 +172,11 @@ jobs:
           if [ -n "$existing" ]; then
             echo "Updating existing issue #$existing"
             gh issue comment "$existing" --body-file "$body_file"
+            # 担当者の無い Issue への追記は通知されないため、オーナーを担当者に足す。
+            # 担当者の指定に失敗しても追記が残るように、追記の後に実行する。
+            # REST の Add assignees は、既存の担当者を残して追加する。
+            gh api "repos/$GH_REPO/issues/$existing/assignees" \
+              -f "assignees[]=$GITHUB_REPOSITORY_OWNER" --silent
           else
             echo "Creating new issue"
             # Watch していないと bot の Issue は通知されないため、オーナーを担当者にする

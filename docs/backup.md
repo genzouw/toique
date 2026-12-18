@@ -138,7 +138,7 @@ docker compose exec db pg_dump -U toique toique | gzip > backup.sql.gz
 
 ## 失敗・起動漏れの通知
 
-GitHub Actions の `db-backup-health-check.yml` が 1 日 1 回、`db-backup` の最新の実行を確認します。schedule の指定は 05:07 JST ですが、GitHub Actions の起動は数時間遅れることがあります。次のいずれかに当たると、固定タイトルの Issue（`[db-backup-health-check] db-backup の失敗または未実行を検出`）を作成し、すでに開いていれば追記します。Issue を作成するときはリポジトリオーナーを担当者にするため、リポジトリを Watch していなくても、作成と追記が GitHub の通知の対象になります。同じ run は失敗にもなります。
+GitHub Actions の `db-backup-health-check.yml` が 1 日 1 回、`db-backup` の最新の実行を確認します。schedule の指定は 05:07 JST ですが、GitHub Actions の起動は数時間遅れることがあります。次のいずれかに当たると、固定タイトルの Issue（`[db-backup-health-check] db-backup の失敗または未実行を検出`）を作成し、すでに開いていれば追記します。Issue の作成時と追記時にリポジトリオーナーを担当者にするため、リポジトリを Watch していなくても、作成と追記が GitHub の通知の対象になります。同じ run は失敗にもなります。
 
 | 検知するもの                                                               | 理由コード                   |
 | -------------------------------------------------------------------------- | ---------------------------- |
