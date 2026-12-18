@@ -108,12 +108,21 @@ gcloud auth application-default login
 
 ### 実行
 
+> **注意**: `GCS_BUCKET` には検証用のバケットを指定してください。本番のバックアップ先（`<GCP_PROJECT_ID>-db-backups`）へ開発 DB のダンプを上げると、リストアテストが最新のバックアップとして扱うことがあります。
+
 ```bash
 # GCS にアップロードする場合
 GCS_BUCKET=<bucket> docker compose run --rm backup
 
 # ローカルにダンプのみ（GCS 不使用）
 docker compose exec db pg_dump -U toique toique | gzip > backup.sql.gz
+```
+
+Linux ホストでは、ADC のファイル（パーミッション 0600）をコンテナの `backup` ユーザー（uid 1001）が読めないことがあります。
+その場合は、ファイルを所有する自分の uid で実行してください。
+
+```bash
+GCS_BUCKET=<bucket> docker compose run --rm --user "$(id -u)" backup
 ```
 
 ## リストア手順
