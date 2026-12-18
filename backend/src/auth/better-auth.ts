@@ -1,4 +1,5 @@
 import { betterAuth } from 'better-auth';
+import { isAPIError } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import db from '../db.js';
 import * as schema from '../schema.js';
@@ -95,6 +96,25 @@ export const auth = betterAuth({
           'このメールにお心当たりがない場合は破棄してください。',
         ].join('\n'),
       });
+    },
+  },
+  // better-auth は既定で console.error を直接呼ぶため、失敗したクエリのパラメータ
+  // （セッショントークンなど）が logger.ts の整形を通らずに出る。ログは logger.ts へ集約する。
+  logger: {
+    log: (level, message, ...args) => logger[level](message, ...args),
+  },
+  onAPIError: {
+    // 既定の onError は、message に column・table などを含む例外を message の文字列だけで記録する。
+    // DrizzleQueryError の message は SQL とパラメータの値を含み、文字列では整形できないため、
+    // 例外そのものを logger.ts へ渡す。既定のログレベル（warn）で出ていた 500 と想定外の例外だけを記録する。
+    onError: (error) => {
+      if (isAPIError(error)) {
+        if (error.status === 'INTERNAL_SERVER_ERROR') {
+          logger.error('[auth] INTERNAL_SERVER_ERROR', error);
+        }
+        return;
+      }
+      logger.error('[auth] unexpected error', error);
     },
   },
   trustedOrigins: [...allowedOrigins],
