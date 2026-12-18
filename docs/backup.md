@@ -116,6 +116,13 @@ GCS_BUCKET=<bucket> docker compose run --rm backup
 docker compose exec db pg_dump -U toique toique | gzip > backup.sql.gz
 ```
 
+Linux ホストでは、ADC のファイル（パーミッション 0600）をコンテナの `backup` ユーザー（uid 1001）が読めないことがあります。
+その場合は、ファイルを所有する自分の uid で実行してください。
+
+```bash
+GCS_BUCKET=<bucket> docker compose run --rm --user "$(id -u)" backup
+```
+
 ## リストア手順
 
 1. GCS からバックアップファイルをダウンロードします。
