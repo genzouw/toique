@@ -329,7 +329,6 @@ describe('ワークフローの MAX_AGE_HOURS', () => {
       executions: [succeeded('db-backup-ok', '2026-12-06T18:00:02Z')],
     });
 
-  // schedule の遅れや手動実行で、チェックは次の db-backup の直前まで後ろにずれうる
   it('LOOKBACK_HOURS は実行の間隔 (24 時間) の 2 倍以上にする', () => {
     const lookback = Number(
       workflow.match(/^ {2}LOOKBACK_HOURS: (\d+)$/m)?.[1],
@@ -337,6 +336,7 @@ describe('ワークフローの MAX_AGE_HOURS', () => {
     expect(lookback).toBeGreaterThanOrEqual(48);
   });
 
+  // schedule の遅れや手動実行で、チェックは次の db-backup の直前まで後ろにずれうる
   it('次の起動の直前にチェックしても、正常な状態を stale にしない', () => {
     expect(evaluateAt('2026-12-07T17:59:59Z').problem).toBe(false);
   });
