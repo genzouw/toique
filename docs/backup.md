@@ -161,7 +161,7 @@ GitHub Actions の `db-backup-health-check.yml` が 1 日 1 回、`db-backup` �
 - 実行に使う SA は `github-deployer` で、権限は `roles/run.admin` の範囲です。確認だけを行い、ジョブや Scheduler は変更しません。
 - `stale` の閾値は、バックアップの間隔（24 時間）より長くしています。チェックの起動が遅れても、正常な状態を異常にしないためです。
 - チェックの起動が約 22 時間以上遅れて、次の `db-backup` の実行が最新になっても、直近 48 時間の失敗と欠落（`failed` / `gap`）は検出します。範囲は `LOOKBACK_HOURS` で、失敗や欠落は発生から 48 時間のあいだ、毎日のチェックで検出し続けます。
-- Issue は自動では close されません。原因を解消したら手動で close してください。
+- Issue は自動では close されません。`failed` / `gap` は取り直しや修正の後も上記の範囲に入るあいだ検出が続くため、原因を解消し、検出が止まってから手動で close してください（先に close すると新しい Issue が作られます）。
 - Cloud Monitoring のアラートポリシーは使いません。2027-09-01 以降に課金が始まる予定で（[Google Cloud の料金ページ](https://cloud.google.com/stackdriver/pricing)）、`AGENTS.md` の方針（課金が一切発生しないこと）を確認できないためです。
 - 月次リストアテストは、バックアップの有無と中身を確認するもので、ジョブの終了コードは見ません。
 

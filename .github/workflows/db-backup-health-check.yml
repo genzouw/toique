@@ -168,8 +168,9 @@ jobs:
             echo "- \`stale\` → Cloud Scheduler \`db-backup-daily\` のログ。起動が 5xx で失敗していないか"
             echo "- \`running_too_long\` → 理由に書かれた実行が止まっていないか。タイムアウトは 600 秒"
             echo "- 手動で取り直すとき: \`gcloud run jobs execute db-backup --region=<GCP_REGION> --project=<GCP_PROJECT_ID>\`"
+            echo "- 取り直しや修正の後も、\`failed\` は失敗した実行の開始から、\`gap\` は空いた間隔の後の実行の開始から、${LOOKBACK_HOURS} 時間は検出が続く。その間に close すると次のチェックで新しい Issue ができるため、close はその後にする (二重に取り直さない)"
             echo ""
-            echo "_この Issue は [db-backup-health-check]($WORKFLOW_URL) によって自動更新されます。原因を解消したら手動で close してください。_"
+            echo "_この Issue は [db-backup-health-check]($WORKFLOW_URL) によって自動更新されます。原因を解消し、検出が止まってから手動で close してください。_"
           } > "$body_file"
 
           # 同タイトルの open issue があるか
