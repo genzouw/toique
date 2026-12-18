@@ -8,9 +8,11 @@ name: DB Backup Health Check
 #   公開リポジトリの GitHub Actions は無料なので、実行履歴を毎朝確認して Issue で通知する。
 #
 # 検知するもの:
-#   - 最新の実行が失敗した (消し直しの失敗を含む。失敗してもバックアップはアップロードされる)
+#   - 直近 48 時間に失敗した実行がある (消し直しの失敗を含む。失敗してもバックアップはアップロードされる)
+#   - 直近 48 時間で、実行の間隔が MAX_AGE_HOURS より空いた (チェックの起動が遅れ、判定の前に
+#     次の実行が始まった場合の、前日の欠落)
 #   - Cloud Scheduler が起動できず、実行が作られなかった (2026-12-08 03:00 JST に実際に起きた)
-#   - 最新の実行が完了しないまま止まっている
+#   - 直近 48 時間に始まった実行が、完了しないまま止まっている
 #
 # 判定ロジックは scripts/evaluate-db-backup-health.mjs にあり、ci.yml で回帰テストを実行する。
 # 検査自体は read-only で、`github-deployer` SA が持つ権限 (roles/run.admin) の範囲で動く。
@@ -40,6 +42,9 @@ env:
   # db-backup は 24 時間ごとに起動するため、正常なら経過時間は約 24 時間を超えない。
   # 短くすると、チェックの起動が遅れた日や手動実行で、正常でも起動漏れと判定する。
   MAX_AGE_HOURS: 25
+  # failed / running_too_long / gap を調べる範囲。schedule が 22 時間以上遅れて、次の実行が
+  # 最新になっても、前日の失敗と欠落が範囲に入るよう、実行の間隔 (24 時間) の 2 倍にする。
+  LOOKBACK_HOURS: 48
   # 実行が未完了のままこの時間を超えたら、止まっているとして検出する
   RUNNING_TIMEOUT_HOURS: 1
   # 検出結果を集約する Issue の固定タイトル (タイトル一致で再利用)
@@ -47,7 +52,7 @@ env:
 
 jobs:
   check:
-    name: Verify the latest db-backup execution
+    name: Verify db-backup executions
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -85,7 +90,7 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      - name: Evaluate the latest execution
+      - name: Evaluate db-backup executions
         id: evaluate
         env:
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
@@ -107,7 +112,8 @@ jobs:
             --arg now "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
             --argjson maxAgeHours "$MAX_AGE_HOURS" \
             --argjson runningTimeoutHours "$RUNNING_TIMEOUT_HOURS" \
-            '{executions: $executions[0], now: $now, maxAgeHours: $maxAgeHours, runningTimeoutHours: $runningTimeoutHours}' \
+            --argjson lookbackHours "$LOOKBACK_HOURS" \
+            '{executions: $executions[0], now: $now, maxAgeHours: $maxAgeHours, runningTimeoutHours: $runningTimeoutHours, lookbackHours: $lookbackHours}' \
             | node scripts/evaluate-db-backup-health.mjs > "$verdict_file"
 
           echo "verdict_file=$verdict_file" >> "$GITHUB_OUTPUT"
@@ -125,7 +131,7 @@ jobs:
           if [ "$problem" = "true" ]; then
             jq -r '.reasons[] | "::error::" + .message' "$verdict_file"
           else
-            echo "The latest db-backup execution succeeded."
+            echo "No problem found in the db-backup executions."
           fi
           jq -c '.latest' "$verdict_file"
 
@@ -157,12 +163,14 @@ jobs:
             echo ""
             echo "## 確認すること"
             echo ""
-            echo "- \`failed\` → Cloud Run Jobs の実行ログ。取り消されたメッセージの消し直しに失敗した場合も、バックアップはアップロードされたうえで非 0 で終了する (\`docs/backup.md\`)"
+            echo "- \`failed\` → 理由に書かれた実行の Cloud Run Jobs の実行ログ。取り消されたメッセージの消し直しに失敗した場合も、バックアップはアップロードされたうえで非 0 で終了する (\`docs/backup.md\`)"
+            echo "- \`gap\` → 実行の間隔が空いた日の Cloud Scheduler \`db-backup-daily\` のログ。その日のバックアップが無いため、手動で取り直す"
             echo "- \`stale\` → Cloud Scheduler \`db-backup-daily\` のログ。起動が 5xx で失敗していないか"
-            echo "- \`running_too_long\` → 実行が止まっていないか。タイムアウトは 600 秒"
+            echo "- \`running_too_long\` → 理由に書かれた実行が止まっていないか。タイムアウトは 600 秒"
             echo "- 手動で取り直すとき: \`gcloud run jobs execute db-backup --region=<GCP_REGION> --project=<GCP_PROJECT_ID>\`"
+            echo "- 取り直しや修正の後も、\`failed\` は失敗した実行の開始から、\`gap\` は空いた間隔の後の実行の開始から、${LOOKBACK_HOURS} 時間は検出が続く。その間に close すると次のチェックで新しい Issue ができるため、close はその後にする (二重に取り直さない)"
             echo ""
-            echo "_この Issue は [db-backup-health-check]($WORKFLOW_URL) によって自動更新されます。原因を解消したら手動で close してください。_"
+            echo "_この Issue は [db-backup-health-check]($WORKFLOW_URL) によって自動更新されます。原因を解消し、検出が止まってから手動で close してください。_"
           } > "$body_file"
 
           # 同タイトルの open issue があるか
