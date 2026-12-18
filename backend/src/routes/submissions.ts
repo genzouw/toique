@@ -30,7 +30,8 @@ app.get('/', async (c) => {
  * CSV エクスポート (フォーム指定必須)
  * GET /api/v1/submissions/export?formId=<uuid>
  *
- * ヘッダ: 受信日時 / ステータス / <form.schemaから抽出した field の順>
+ * ヘッダ: 受信日時 / ステータス / <form.schemaから抽出した field の順> / <回答にだけ存在するキーの昇順>
+ * 項目名の変更・項目の削除で現在の schema に無くなったキーも、回答に残っていれば末尾の列に出す
  * 文字コード: UTF-8 (BOM付き) → Excel で開いても文字化けしない
  */
 app.get('/export', async (c) => {
@@ -99,8 +100,17 @@ app.get('/export', async (c) => {
     )
     .orderBy(desc(submissions.submittedAt));
 
+  // 項目名の変更・項目の削除で schema から外れたキーも、回答にあれば列にする
+  const columnKeys = [
+    ...fieldKeys,
+    ...collectExtraAnswerKeys(
+      rows.map((row) => row.answers),
+      fieldKeys,
+    ),
+  ];
+
   // CSV 組み立て
-  const header = ['受信日時', 'ステータス', ...fieldKeys];
+  const header = ['受信日時', 'ステータス', ...columnKeys];
   const lines: string[] = [header.map(escapeCsv).join(',')];
   for (const row of rows) {
     const answers = (row.answers ?? {}) as Record<string, unknown>;
@@ -108,7 +118,7 @@ app.get('/export', async (c) => {
       escapeCsv(row.submittedAt.toISOString()),
       escapeCsv(row.status),
     ];
-    for (const k of fieldKeys) {
+    for (const k of columnKeys) {
       values.push(escapeCsv(toCsvValue(answers[k])));
     }
     lines.push(values.join(','));
@@ -124,6 +134,28 @@ app.get('/export', async (c) => {
   );
   return c.body(csv);
 });
+
+/**
+ * 回答にだけ存在するキー (現在の schema の field に無いキー) を昇順で返す。
+ * 並びを決定的にして、同じデータなら同じ列順の CSV にする。
+ * answers がプレーンなオブジェクトでない行 (null / 配列 / 文字列など) は、
+ * Object.keys が添字や文字位置を返してしまうため対象外にする。
+ */
+export function collectExtraAnswerKeys(
+  answersList: readonly unknown[],
+  knownKeys: readonly string[],
+): string[] {
+  const known = new Set(knownKeys);
+  const extra = new Set<string>();
+  for (const answers of answersList) {
+    if (typeof answers !== 'object' || answers === null) continue;
+    if (Array.isArray(answers)) continue;
+    for (const key of Object.keys(answers)) {
+      if (!known.has(key)) extra.add(key);
+    }
+  }
+  return Array.from(extra).sort();
+}
 
 const CSV_ESCAPE_TEST = /[",\r\n]/;
 const CSV_ESCAPE_REPLACE = /"/g;

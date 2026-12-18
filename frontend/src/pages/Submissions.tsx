@@ -234,7 +234,7 @@ function CsvExportPanel({
       </div>
       <p className="text-xs text-slate-500 mt-2">
         選択したフォームのスキーマに応じたカラム構成のCSVを出力します (UTF-8 /
-        Excel対応)。
+        Excel対応)。項目名を変更・削除する前に受け付けた回答の項目は、右端の列に出力されます。
       </p>
     </div>
   );
