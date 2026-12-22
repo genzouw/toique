@@ -14,3 +14,10 @@
 id = "GHSA-px8p-9vwx-vf98"
 effectiveUntil = 2027-06-30
 reason = "cdktn 0.23.4 の bundledDependencies で、lockfile の更新や overrides では差し替えられない。cdktn が呼ぶのは zipSync だけで unzipSync は通らない。修正版を同梱する cdktn 0.24 以降は @cdktn/provider-google 20 以降 (Google provider 7.x 以上) が必要なため、provider のメジャー更新と一緒に解消する。"
+
+# semver 7.7.4 (cdktn に同梱) — GHSA-rfgr-cjwv-66j6 (範囲文字列の解析に時間がかかる ReDoS)
+# 除外は ID 単位で、同梱以外の semver にも効く。同梱以外は package-lock.json で修正版へ更新済み。
+[[IgnoredVulns]]
+id = "GHSA-rfgr-cjwv-66j6"
+effectiveUntil = 2027-06-30
+reason = "cdktn 0.23.4 の bundledDependencies で、lockfile の更新や overrides では差し替えられない。攻撃には信頼できない範囲文字列が要るが、cdktn が解析するのは自身のコードの固定値とこのリポジトリの cdktf.json の値だけである。fflate と同じく、provider のメジャー更新と一緒に解消する。"
