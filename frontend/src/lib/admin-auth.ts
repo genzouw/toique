@@ -7,9 +7,6 @@
  */
 let adminAuthToken: string | null = null;
 
-/** 以前の実装が localStorage に資格情報を保存していたときのキー */
-const LEGACY_STORAGE_KEY = 'adminAuth';
-
 export function getAdminAuth(): string | null {
   return adminAuthToken;
 }
@@ -20,17 +17,4 @@ export function setAdminAuth(token: string): void {
 
 export function clearAdminAuth(): void {
   adminAuthToken = null;
-}
-
-/**
- * 以前の実装が localStorage に残した資格情報を消す。
- * ストレージにアクセスできない環境（プライバシー設定など）で例外が出ても、
- * アプリの表示は止めない。
- */
-export function removeLegacyAdminAuth(): void {
-  try {
-    localStorage.removeItem(LEGACY_STORAGE_KEY);
-  } catch {
-    // 消せない環境では、そもそも以前の実装も保存できていない
-  }
 }
