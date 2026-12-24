@@ -81,6 +81,24 @@ describe('applyErrorHandlers', () => {
       expect((context as { err: Error }).err.message).toBe('boom');
     });
 
+    it('does not log a token placed in the path', async () => {
+      const app = new Hono();
+      app.get('/api/auth/reset-password/:token', () => {
+        throw new Error('boom');
+      });
+      applyErrorHandlers(app);
+
+      const res = await app.request(
+        '/api/auth/reset-password/secret-path-token?callbackURL=x',
+      );
+
+      expect(res.status).toBe(500);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(errorSpy.mock.calls[0]?.[1]).toMatchObject({
+        path: '/api/auth/reset-password/[REDACTED]',
+      });
+    });
+
     it('logs a failed query without its parameter values', async () => {
       const app = new Hono();
       app.post('/api/v1/line-channels', () => {
