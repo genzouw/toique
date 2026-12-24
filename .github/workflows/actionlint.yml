@@ -1,15 +1,20 @@
 name: actionlint
 
+# 本ワークフローは genzouw/ci-workflows の reusable workflow を呼び出す薄いスタブ。
+# ロジックの実体・変更は ci-workflows 側で一元管理する (トリガー定義のみここで持つ)。
+# 参照 SHA の更新は Renovate (github-actions manager) が自動で PR を出す。
 on:
   push:
     branches: [main]
     paths:
       - '.github/workflows/**'
+      - '.github/actions/**'
       - '.github/actionlint*'
   pull_request:
     branches: [main]
     paths:
       - '.github/workflows/**'
+      - '.github/actions/**'
       - '.github/actionlint*'
   schedule:
     # 毎週月曜 21:00 JST (= 12:00 UTC) にワークフロー自体の定期監査を実行
@@ -25,51 +30,4 @@ permissions:
 
 jobs:
   actionlint:
-    name: actionlint
-    runs-on: ubuntu-latest
-    steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          egress-policy: audit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Ensure shellcheck is available
-        # ubuntu-latest には標準で shellcheck が含まれるが、明示インストールで
-        # Runner image 差分による startup 系不整合を予防する
-        run: |
-          set -euo pipefail
-          if ! command -v shellcheck >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y shellcheck
-          fi
-          shellcheck --version
-
-      - name: Download actionlint
-        id: actionlint
-        run: |
-          set -euo pipefail
-          VERSION=1.7.12
-          TARBALL="actionlint_${VERSION}_linux_amd64.tar.gz"
-          # GitHub Releases の一時的な 5xx/接続断に備えてリトライを付与
-          # （過去に 504 でジョブが落ちたためロバスト化）
-          CURL_OPTS=(--retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 10 -fsSL)
-          curl "${CURL_OPTS[@]}" -o "/tmp/${TARBALL}" "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/${TARBALL}"
-          curl "${CURL_OPTS[@]}" -o /tmp/checksums.txt "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/actionlint_${VERSION}_checksums.txt"
-          cd /tmp && grep "${TARBALL}" checksums.txt | sha256sum -c -
-          tar -xzf "/tmp/${TARBALL}" -C /tmp actionlint
-          echo "executable=/tmp/actionlint" >> "$GITHUB_OUTPUT"
-
-      - name: Run actionlint (with shellcheck integration)
-        # `-shellcheck` で `run:` ブロックのシェル検査を厳格化し、
-        # `paths`/`if` 等の構文ミスや誤った expression を起動前に弾く
-        env:
-          ACTIONLINT: ${{ steps.actionlint.outputs.executable }}
-        run: |
-          mapfile -t WORKFLOWS < <(find .github/workflows -maxdepth 1 -name '*.yml' | sort)
-          "$ACTIONLINT" \
-            -color \
-            -shellcheck="$(command -v shellcheck)" \
-            "${WORKFLOWS[@]}"
+    uses: genzouw/ci-workflows/.github/workflows/actionlint.yml@9701b43178783fa34e16434eeaf0ab7de421d4eb # v1.5.111

@@ -23,10 +23,10 @@ jobs:
     # v1.0.1 時点の reusable workflow は gitleaks 8.21.2 を直接インストールしており、
     # pr-secret-review.yml が参照する setup-gitleaks composite action（8.30.1）とバージョンが
     # 乖離していた（同一リポジトリの2つのシークレットゲートが別バージョンで走る状態）。
-    # ci-workflows#14 のマージにより本 reusable workflow 自体も composite action 経由に
-    # 変更されたため、参照 SHA を main HEAD（pr-secret-review.yml と同じコミット）に更新した。
+    # ci-workflows#14 で本 reusable workflow 自体も composite action 経由に変更された。
+    # 参照 SHA は他のスタブと同じ版で、Renovate が更新する。
     # 版は composite action の既定値で定義されるが、この reusable workflow 内の自己参照は
     # ci-workflows が手動で更新し、その版を本リポジトリが参照するまで反映されないため、
     # pr-secret-review.yml と版がずれる場合がある。
     # 詳細は docs/security/leak-prevention.md の「gitleaks のバージョン管理」を参照。
-    uses: genzouw/ci-workflows/.github/workflows/gitleaks.yml@8769c28e03093662f2012c863156180f08d80f5a # genzouw/ci-workflows#14 (composite action 経由に統一, 8.30.1)
+    uses: genzouw/ci-workflows/.github/workflows/gitleaks.yml@9701b43178783fa34e16434eeaf0ab7de421d4eb # v1.5.111
