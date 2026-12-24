@@ -15,6 +15,7 @@ import forms from './routes/forms.js';
 import submissions from './routes/submissions.js';
 import usage from './routes/usage.js';
 import contact from './routes/contact.js';
+import verifyEmail from './routes/verify-email.js';
 import adminContacts from './routes/admin/contacts.js';
 import adminMe from './routes/admin/me.js';
 import adminUsers from './routes/admin/users.js';
@@ -82,6 +83,9 @@ app.route('/api/v1/billing', billing);
 
 // 公開フォーム送信 (誰でもPOST可、レート制限+ハニーポット)
 app.route('/api/v1/contact', contact);
+
+// メールアドレスの検証 (未ログインで呼ぶ。検証トークンで本人を確かめる)
+app.route('/api/v1/verify-email', verifyEmail);
 
 // 運営者限定API (URLプレフィックスで一括ガード)
 app.use('/api/v1/admin/*', requireOperator);

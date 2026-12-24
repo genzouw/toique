@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { AuthLayout } from '../components/AuthLayout';
 import SEOMetadata from '../components/SEOMetadata';
@@ -17,53 +17,66 @@ function formatError(code: string): string {
   }
 }
 
+async function readErrorCode(res: Response): Promise<string> {
+  const body: unknown = await res.json().catch(() => null);
+  if (
+    typeof body === 'object' &&
+    body !== null &&
+    'code' in body &&
+    typeof body.code === 'string'
+  ) {
+    return body.code;
+  }
+  return `HTTP ${res.status}`;
+}
+
+/** 検証に成功したら null、失敗したら利用者に見せる文言を返す。 */
+async function verifyEmail(token: string): Promise<string | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/v1/verify-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ token }),
+    });
+    return res.ok ? null : formatError(await readErrorCode(res));
+  } catch {
+    return '通信に失敗しました。時間をおいて、このページを再読み込みしてください。';
+  }
+}
+
 /**
- * メールアドレス確認用のフロントエンド中継ページ。
+ * メール本文の確認用リンク (`/verify-email?token=...`) の遷移先。
  *
- * フロー:
- *   1. 初回 mount: URL に `token` だけがある状態 → backend の verify-email エンドポイントへ
- *      window.location.href でリダイレクトする。
- *   2. backend は検証後、callbackURL (このページに `?verified=1` を付与) に戻す。
- *      失敗時は callbackURL に `&error=<code>` が付く。
- *   3. 戻ってきたページが `verified=1` を見て成功表示、`error` を見て失敗表示する。
+ * トークンは API の URL に載せず、POST の本文で送る。URL に載せると、backend のリクエストログに残る。
  */
 export default function VerifyEmail() {
   const [params] = useSearchParams();
-
   const token = params.get('token');
-  const verified = params.get('verified');
-  const errorParam = params.get('error');
 
-  // URL パラメータから直接派生させる。useState で初期化キャプチャすると、SPA 内の
-  // パラメータ更新 (例: ブラウザバック→クエリ変化) が反映されないバグの温床になる。
-  const status: Status =
-    errorParam !== null
-      ? 'error'
-      : verified === '1'
-        ? 'success'
-        : !token
-          ? 'error'
-          : 'pending';
-
-  const errorMessage: string | null =
-    errorParam !== null
-      ? formatError(errorParam)
-      : !token && verified !== '1'
-        ? '確認用トークンが見つかりません。'
-        : null;
+  // どのトークンの結果かを持ち、URL のトークンが変わったら確認中に戻す。
+  const [result, setResult] = useState<{
+    token: string;
+    error: string | null;
+  } | null>(null);
 
   useEffect(() => {
-    if (status === 'pending' && token) {
-      // backend の verify-email に直接遷移して検証してもらう。
-      // 検証後は callbackURL (このページ + ?verified=1) に戻ってくる。
-      const callbackURL = `${window.location.origin}/verify-email?verified=1`;
-      window.location.replace(
-        `${API_BASE_URL}/api/auth/verify-email?token=${encodeURIComponent(
-          token,
-        )}&callbackURL=${encodeURIComponent(callbackURL)}`,
-      );
-    }
-  }, [status, token]);
+    if (!token) return;
+    let ignore = false;
+    void verifyEmail(token).then((error) => {
+      if (!ignore) setResult({ token, error });
+    });
+    return () => {
+      ignore = true;
+    };
+  }, [token]);
+
+  const settled = result !== null && result.token === token ? result : null;
+  const errorMessage: string | null = token
+    ? (settled?.error ?? null)
+    : '確認用トークンが見つかりません。';
+  const status: Status =
+    errorMessage !== null ? 'error' : settled ? 'success' : 'pending';
 
   return (
     <AuthLayout title="メールアドレスの確認">

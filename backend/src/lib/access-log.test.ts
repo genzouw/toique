@@ -4,7 +4,10 @@ import { accessLog, loggablePath } from './access-log.js';
 
 function buildApp(lines: string[]) {
   const app = new Hono();
-  app.use('*', accessLog((line) => lines.push(line)));
+  app.use(
+    '*',
+    accessLog((line) => lines.push(line)),
+  );
   app.get('/api/auth/verify-email', (c) => c.text('ok'));
   app.get('/api/auth/reset-password/:token', (c) => c.text('ok'));
   return app;
@@ -30,6 +33,13 @@ describe('accessLog', () => {
 
     expect(lines[0]).toBe('<-- GET /api/auth/reset-password/[REDACTED]');
     expect(lines.join('\n')).not.toContain('secret-path-token');
+  });
+
+  it('does not decode the path, so a request cannot forge log lines', async () => {
+    const lines: string[] = [];
+    await buildApp(lines).request('/a%0Ab');
+
+    expect(lines[0]).toBe('<-- GET /a%0Ab');
   });
 
   it('logs the status of the response', async () => {

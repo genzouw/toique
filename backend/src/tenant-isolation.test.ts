@@ -41,6 +41,7 @@ const PUBLIC = [
   'POST /webhooks/line/:channelId',
   'POST /webhooks/stripe',
   'POST /api/v1/contact',
+  'POST /api/v1/verify-email',
 ];
 // 未認証の拒否だけを確かめるルート（テナントの分離は検査しない）
 const AUTH_ONLY = [

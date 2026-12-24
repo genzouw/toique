@@ -18,7 +18,8 @@ export function loggablePath(pathname: string): string {
 export function accessLog(print: (line: string) => void): MiddlewareHandler {
   return async (c, next) => {
     const method = c.req.method;
-    const path = loggablePath(c.req.path);
+    // c.req.path は復号済みで、%0A が改行としてログに出る。符号化されたままのパスを使う
+    const path = loggablePath(new URL(c.req.url).pathname);
     print(`<-- ${method} ${path}`);
     const start = Date.now();
     await next();

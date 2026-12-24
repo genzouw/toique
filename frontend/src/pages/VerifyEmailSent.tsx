@@ -45,10 +45,7 @@ export default function VerifyEmailSent() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
-          body: JSON.stringify({
-            email,
-            callbackURL: `${window.location.origin}/verify-email?verified=1`,
-          }),
+          body: JSON.stringify({ email }),
         },
       );
       if (!res.ok) {
