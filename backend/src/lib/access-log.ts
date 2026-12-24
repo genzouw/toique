@@ -3,7 +3,7 @@ import type { MiddlewareHandler } from 'hono';
 // better-auth の GET /reset-password/:token は、トークンをパスの末尾に持つ
 const PATH_TOKEN_PREFIXES = ['/api/auth/reset-password/'] as const;
 
-// アクセスログに残すパスを返す。
+// ログに残すパスを返す。
 // クエリ文字列は丸ごと捨てる。メール検証の `?token=...` のように、値に認証情報が入るため。
 // パスにトークンを持つ経路は、トークンの部分を伏せる。
 export function loggablePath(pathname: string): string {

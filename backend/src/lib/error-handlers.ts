@@ -1,5 +1,6 @@
 import type { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
+import { loggablePath } from './access-log.js';
 import { logger as appLogger } from './logger.js';
 
 export function applyErrorHandlers(app: Hono): void {
@@ -13,7 +14,7 @@ export function applyErrorHandlers(app: Hono): void {
     }
     appLogger.error('Unhandled exception', {
       method: c.req.method,
-      path: c.req.path,
+      path: loggablePath(new URL(c.req.url).pathname),
       err,
     });
     return c.json({ error: 'Internal Server Error' }, 500);
