@@ -16,7 +16,7 @@
 2. **CI 検知 (CI/CD)**
    - **ツール:** `gitleaks`（`genzouw/ci-workflows` 経由の公式リリースバイナリ + SARIF アップロード、および `reviewdog/action-setup` + チェックサム検証済み Gitleaks 公式リリースバイナリ + `reviewdog` CLI による PR アノテーション）, `detect-secrets`, `trivy`, `TruffleHog`, `secretlint`, `osv-scanner`, `CodeQL`, `zizmor`, `deptrust`, カスタムパスブロッカー (`.github/workflows/forbidden-paths.yml`)
    - **実行タイミング:** 全てのブランチに対する GitHub への Push 時、同一リポジトリからの Pull Request 時（`pr-secret-review.yml`）、およびフォークからの Pull Request 時
-   - **役割:** ローカルでの検知をすり抜けたシークレットや、CI環境特有の漏洩を検知します。**公開リポジトリにおいて「フィーチャーブランチへのプッシュ」も即座に公開される性質を考慮し、セキュリティスキャナー群（`gitleaks`, `detect-secrets`, `TruffleHog`, `secretlint`, `trivy`, `zizmor`, `deptrust` 等）はメインブランチだけでなく、全ブランチのPushに対して即座に動作するよう設定されています（`CodeQL` についても全ブランチに対するプッシュで静的解析が動作するように追記・厳格化を行っています）。** また、フォークからのPull Request（フォーク元リポジトリには `push` イベントが発火しない外部からのPull Request）に対しても、漏洩や脆弱性がマージ前に検知されるように `pull_request` トリガーが構成されています（フォークPR時は権限エラーを回避するためSARIFアップロードをスキップしますが、SARIF ファイルの結果チェックは実行され、検知時はジョブを失敗させます。ただしブランチ保護の必須チェックに設定されているのは `gitleaks` / `trivy` / `zizmor` の 3 件のみで、それ以外のジョブは失敗してもマージを自動的にはブロックしません（「PR マージ前後の検証手順」を参照））。`detect-secrets` ワークフローにより、`--no-verify` によってバイパスされた高エントロピーな文字列（ランダム生成された鍵など）の混入も CI 段階で検知します（このワークフローは必須チェックではないため、検知してもマージは自動的にはブロックされません。マージ前の確認手順は「PR マージ前後の検証手順」を参照）。`secretlint` によりファイルシステム全体の静的解析を行います。また、本リポジトリでは `secretlint` の結果を `@secretlint/secretlint-formatter-sarif` により SARIF 形式で出力し、GitHub Security Tab に連携させています。なお、`--output` オプション使用時は `secretlint` 自体が検知時でも exit code 0 を返すため、CI ワークフローには SARIF の `results` 件数を検証して検知時に明示的に `exit 1` する専用ステップを設けており、シークレット検知時にジョブが確実に失敗する設計になっています。これにより、Pull Request の変更行に対して直接警告がアノテーションされ、漏洩の早期発見と可視性が飛躍的に向上しています。`gitleaks` は `.github/workflows/gitleaks.yml` から `genzouw/ci-workflows` の reusable workflow を呼び出す構成で、その reusable workflow が `genzouw/ci-workflows` の composite action `.github/actions/setup-gitleaks` 経由で公式リリースバイナリをインストールして実行し、結果の SARIF を `github/codeql-action/upload-sarif` により GitHub Security タブへ連携します。検知時は `--exit-code 1` によってジョブが失敗し、マージがブロックされます（PR へのエラーコメント付与は行いません）。加えて、PR に直接アノテーションを行うために `.github/workflows/pr-secret-review.yml` と `.github/workflows/pr-detect-secrets-review.yml` を設けています。これらのワークフローは `reviewdog/action-setup` で `reviewdog` CLI を導入し、スキャン結果を PR の差分行にインラインアノテーションすることで、シークレット漏洩の即時フィードバックを強化しています（これらのワークフローは同一リポジトリ由来の Pull Request 時にのみ動作し、Push イベントおよびフォークからの Pull Request では実行されません。Push 時とフォーク PR の検知は、上記の `.github/workflows/gitleaks.yml`（`genzouw/ci-workflows` 経由）などをはじめとする他のスキャナー群が担います）。バージョン更新時は `reviewdog/action-setup` の SHA ピンと、同 action に渡す `reviewdog_version`（省略すると `latest` が解決されバイナリの版が浮動するため明示的に固定しています）が更新対象となります（`with:` 内の値のため Renovate の更新対象外であり、手動更新が必要です）。**gitleaks のバージョンは `genzouw/ci-workflows` の composite action `.github/actions/setup-gitleaks` の `inputs.version` 既定値を単一の信頼できる情報源 (Single Source of Truth) としており、本リポジトリの `.github/workflows/pr-secret-review.yml` と、`.github/workflows/gitleaks.yml` が呼び出す ci-workflows 側の reusable workflow の双方がこの action を経由します。** ただし reusable workflow 経由の版は後から追従するため、2 つのゲートの版がずれる場合があります（「gitleaks のバージョン管理」を参照）。なお、ローカルフック側の gitleaks（`.husky/pre-commit` の `GITLEAKS_VERSION` フォールバックと `.pre-commit-config.yaml` の `gitleaks` hook の `rev`）はこの action の対象外で、別途の更新が必要です。ブランチ保護ルールでこれらのワークフローを必須チェック (Required status checks) に設定することで、マージをブロックできます。**ただし現時点で必須に設定されているのは `gitleaks` / `trivy` / `zizmor` の 3 件のみです**（「PR マージ前後の検証手順」を参照）。これにより、コードレビュー段階で漏洩に気づきやすくなります。さらに `TruffleHog` が補完的に動作して、実効性の高い Verified Secrets（クラウドプロバイダ等に到達可能な本物の鍵）をスキャンします。また、`osv-scanner` を用いて依存関係における脆弱性走査を行い、悪意のあるパッケージを通じたサプライチェーン攻撃（例: 実行時に `.env` の内容を外部へ送信する等のシークレット漏洩）のリスクを低減します。`zizmor` を利用して GitHub Actions ワークフロー自体の設定不備や潜在的なトークン漏出リスク（例: prompt injection 等）を検知します。`deptrust` は GitHub Actions の依存関係を監査し、悪意のある Action をブロックしてサプライチェーンセキュリティをさらに強固にします。さらに、`CodeQL` の `security-and-quality` クエリ（`security-extended` を包含する最も包括的なスイート）を有効化しており、変数名や関数の引数などソースコードの文脈を深く解析し、セキュリティ上の問題やコード品質の欠陥を検知します。なお、ハードコードされたシークレットや認証情報の検知（CWE-798 など）は 2025年5月の GitHub の変更により CodeQL クエリから除外されており、その検知は `GitHub Secret Scanning` が担います。加えて、`--no-verify` でローカルのフックをすり抜けたインフラ状態ファイル (`*.tfstate`) や AI の作業跡、認証情報ファイルが直接 Push・PR された場合に備え、CI 上で検知するカスタムパスブロッカー (`.github/workflows/forbidden-paths.yml`) を実行する多層防御 (Defense-in-depth) を敷いています（このワークフローも必須チェックではないため、失敗時はマージ前に目視で確認してください）。
+   - **役割:** ローカルでの検知をすり抜けたシークレットや、CI環境特有の漏洩を検知します。**公開リポジトリにおいて「フィーチャーブランチへのプッシュ」も即座に公開される性質を考慮し、セキュリティスキャナー群（`gitleaks`, `detect-secrets`, `TruffleHog`, `secretlint`, `trivy`, `zizmor`, `deptrust` 等）はメインブランチだけでなく、全ブランチのPushに対して即座に動作するよう設定されています（`CodeQL` についても全ブランチに対するプッシュで静的解析が動作するように追記・厳格化を行っています）。** また、フォークからのPull Request（フォーク元リポジトリには `push` イベントが発火しない外部からのPull Request）に対しても、漏洩や脆弱性がマージ前に検知されるように `pull_request` トリガーが構成されています（フォークPR時は権限エラーを回避するためSARIFアップロードをスキップしますが、SARIF ファイルの結果チェックは実行され、検知時はジョブを失敗させます。ただしブランチ保護の必須チェックに設定されているセキュリティスキャナーは `gitleaks` / `trivy` / `zizmor` だけで、それ以外のスキャナーのジョブは失敗してもマージを自動的にはブロックしません（「PR マージ前後の検証手順」を参照））。`detect-secrets` ワークフローにより、`--no-verify` によってバイパスされた高エントロピーな文字列（ランダム生成された鍵など）の混入も CI 段階で検知します（このワークフローは必須チェックではないため、検知してもマージは自動的にはブロックされません。マージ前の確認手順は「PR マージ前後の検証手順」を参照）。`secretlint` によりファイルシステム全体の静的解析を行います。また、本リポジトリでは `secretlint` の結果を `@secretlint/secretlint-formatter-sarif` により SARIF 形式で出力し、GitHub Security Tab に連携させています。なお、`--output` オプション使用時は `secretlint` 自体が検知時でも exit code 0 を返すため、CI ワークフローには SARIF の `results` 件数を検証して検知時に明示的に `exit 1` する専用ステップを設けており、シークレット検知時にジョブが確実に失敗する設計になっています。これにより、Pull Request の変更行に対して直接警告がアノテーションされ、漏洩の早期発見と可視性が飛躍的に向上しています。`gitleaks` は `.github/workflows/gitleaks.yml` から `genzouw/ci-workflows` の reusable workflow を呼び出す構成で、その reusable workflow が `genzouw/ci-workflows` の composite action `.github/actions/setup-gitleaks` 経由で公式リリースバイナリをインストールして実行し、結果の SARIF を `github/codeql-action/upload-sarif` により GitHub Security タブへ連携します。検知時は `--exit-code 1` によってジョブが失敗し、マージがブロックされます（PR へのエラーコメント付与は行いません）。加えて、PR に直接アノテーションを行うために `.github/workflows/pr-secret-review.yml` と `.github/workflows/pr-detect-secrets-review.yml` を設けています。これらのワークフローは `reviewdog/action-setup` で `reviewdog` CLI を導入し、スキャン結果を PR の差分行にインラインアノテーションすることで、シークレット漏洩の即時フィードバックを強化しています（これらのワークフローは同一リポジトリ由来の Pull Request 時にのみ動作し、Push イベントおよびフォークからの Pull Request では実行されません。Push 時とフォーク PR の検知は、上記の `.github/workflows/gitleaks.yml`（`genzouw/ci-workflows` 経由）などをはじめとする他のスキャナー群が担います）。バージョン更新時は `reviewdog/action-setup` の SHA ピンと、同 action に渡す `reviewdog_version`（省略すると `latest` が解決されバイナリの版が浮動するため明示的に固定しています）が更新対象となります（`with:` 内の値のため Renovate の更新対象外であり、手動更新が必要です）。**gitleaks のバージョンは `genzouw/ci-workflows` の composite action `.github/actions/setup-gitleaks` の `inputs.version` 既定値を単一の信頼できる情報源 (Single Source of Truth) としており、本リポジトリの `.github/workflows/pr-secret-review.yml` と、`.github/workflows/gitleaks.yml` が呼び出す ci-workflows 側の reusable workflow の双方がこの action を経由します。** ただし reusable workflow 経由の版は後から追従するため、2 つのゲートの版がずれる場合があります（「gitleaks のバージョン管理」を参照）。なお、ローカルフック側の gitleaks（`.husky/pre-commit` の `GITLEAKS_VERSION` フォールバックと `.pre-commit-config.yaml` の `gitleaks` hook の `rev`）はこの action の対象外で、別途の更新が必要です。ブランチ保護ルールでこれらのワークフローを必須チェック (Required status checks) に設定することで、マージをブロックできます。**ただし現時点で必須に設定されているセキュリティスキャナーは `gitleaks` / `trivy` / `zizmor` だけです**（「PR マージ前後の検証手順」を参照）。これにより、コードレビュー段階で漏洩に気づきやすくなります。さらに `TruffleHog` が補完的に動作して、実効性の高い Verified Secrets（クラウドプロバイダ等に到達可能な本物の鍵）をスキャンします。また、`osv-scanner` を用いて依存関係における脆弱性走査を行い、悪意のあるパッケージを通じたサプライチェーン攻撃（例: 実行時に `.env` の内容を外部へ送信する等のシークレット漏洩）のリスクを低減します。`zizmor` を利用して GitHub Actions ワークフロー自体の設定不備や潜在的なトークン漏出リスク（例: prompt injection 等）を検知します。`deptrust` は GitHub Actions の依存関係を監査し、悪意のある Action をブロックしてサプライチェーンセキュリティをさらに強固にします。さらに、`CodeQL` の `security-and-quality` クエリ（`security-extended` を包含する最も包括的なスイート）を有効化しており、変数名や関数の引数などソースコードの文脈を深く解析し、セキュリティ上の問題やコード品質の欠陥を検知します。なお、ハードコードされたシークレットや認証情報の検知（CWE-798 など）は 2025年5月の GitHub の変更により CodeQL クエリから除外されており、その検知は `GitHub Secret Scanning` が担います。加えて、`--no-verify` でローカルのフックをすり抜けたインフラ状態ファイル (`*.tfstate`) や AI の作業跡、認証情報ファイルが直接 Push・PR された場合に備え、CI 上で検知するカスタムパスブロッカー (`.github/workflows/forbidden-paths.yml`) を実行する多層防御 (Defense-in-depth) を敷いています（このワークフローも必須チェックではないため、失敗時はマージ前に目視で確認してください）。
 
 3. **定期監査 (Audit)**
    - **ツール:** `gitleaks`（`genzouw/ci-workflows` 経由の公式リリースバイナリ）, `detect-secrets`, `trivy`, `TruffleHog`, `secretlint`, `osv-scanner`, `Renovate`, `OpenSSF Scorecard`, `anchore/sbom-action`, `zizmor`, `deptrust`, `actionlint`
@@ -98,30 +98,34 @@ for d in . backend frontend; do (cd "$d" && bun x license-checker-rseidelsohn@4.
 
 ### 必須チェックと任意チェックの区別
 
-**セキュリティ系ワークフローの大半は、検知してジョブが失敗してもマージを自動的にはブロックしません。** ブランチ保護で必須（Required status checks）に設定されているのは次の 3 件だけです。
+**セキュリティ系ワークフローの大半は、検知してジョブが失敗してもマージを自動的にはブロックしません。** ブランチ保護で必須（Required status checks）に設定されているのは次の 5 件だけです。
 
 ```console
 $ gh api repos/genzouw/toique/branches/main/protection --jq '.required_status_checks.contexts'
-["zizmor / zizmor","trivy / Trivy filesystem scan","gitleaks / Scan for leaked secrets"]
+["zizmor / zizmor","trivy / Trivy filesystem scan","gitleaks / Scan for leaked secrets","free-policy / Free-only policy check","CI gate"]
 ```
 
-| ワークフロー                         | チェック名                           | 必須 / 任意                    |
-| :----------------------------------- | :----------------------------------- | :----------------------------- |
-| `gitleaks.yml`                       | `gitleaks / Scan for leaked secrets` | ✅ 必須                        |
-| `trivy.yml`                          | `trivy / Trivy filesystem scan`      | ✅ 必須                        |
-| `zizmor.yml`                         | `zizmor / zizmor`                    | ✅ 必須                        |
-| `detect-secrets.yml`                 | Scan for high-entropy secrets        | ⚠️ 任意                        |
-| `trufflehog.yml`                     | Scan for leaked secrets (TruffleHog) | ⚠️ 任意                        |
-| `secretlint.yml`                     | Scan for leaked secrets (Secretlint) | ⚠️ 任意                        |
-| `osv-scanner.yml`                    | Scan for vulnerabilities             | ⚠️ 任意                        |
-| `codeql.yml`                         | Analyze (...)                        | ⚠️ 任意                        |
-| `deptrust.yml`                       | DepTrust Check                       | ⚠️ 任意                        |
-| `forbidden-paths.yml`                | Check for forbidden file paths       | ⚠️ 任意                        |
-| `license-compliance.yml`             | OSS License Compliance Check         | ⚠️ 任意                        |
-| `pr-detect-secrets-review.yml`       | reviewdog / detect-secrets           | ⚠️ 任意                        |
-| `pr-secret-review.yml`               | reviewdog / gitleaks                 | ⚠️ 任意                        |
-| `sbom.yml` / `sbom-policy-check.yml` | Generate SBOM ほか                   | ⚠️ 任意                        |
-| `scorecard.yml`                      | Scorecard analysis                   | ⚠️ 任意（PR では実行されない） |
+`CI gate` は `ci.yml` の集約ジョブで、lint・型検査・テスト・E2E・マイグレーション検査のどれかが失敗すると失敗します。`ci.yml` の個々のジョブは必須にしていません。
+
+| ワークフロー                         | チェック名                             | 必須 / 任意                    |
+| :----------------------------------- | :------------------------------------- | :----------------------------- |
+| `gitleaks.yml`                       | `gitleaks / Scan for leaked secrets`   | ✅ 必須                        |
+| `trivy.yml`                          | `trivy / Trivy filesystem scan`        | ✅ 必須                        |
+| `zizmor.yml`                         | `zizmor / zizmor`                      | ✅ 必須                        |
+| `free-policy.yml`                    | `free-policy / Free-only policy check` | ✅ 必須                        |
+| `ci.yml`                             | `CI gate`                              | ✅ 必須                        |
+| `detect-secrets.yml`                 | Scan for high-entropy secrets          | ⚠️ 任意                        |
+| `trufflehog.yml`                     | Scan for leaked secrets (TruffleHog)   | ⚠️ 任意                        |
+| `secretlint.yml`                     | Scan for leaked secrets (Secretlint)   | ⚠️ 任意                        |
+| `osv-scanner.yml`                    | Scan for vulnerabilities               | ⚠️ 任意                        |
+| `codeql.yml`                         | Analyze (...)                          | ⚠️ 任意                        |
+| `deptrust.yml`                       | DepTrust Check                         | ⚠️ 任意                        |
+| `forbidden-paths.yml`                | Check for forbidden file paths         | ⚠️ 任意                        |
+| `license-compliance.yml`             | OSS License Compliance Check           | ⚠️ 任意                        |
+| `pr-detect-secrets-review.yml`       | reviewdog / detect-secrets             | ⚠️ 任意                        |
+| `pr-secret-review.yml`               | reviewdog / gitleaks                   | ⚠️ 任意                        |
+| `sbom.yml` / `sbom-policy-check.yml` | Generate SBOM ほか                     | ⚠️ 任意                        |
+| `scorecard.yml`                      | Scorecard analysis                     | ⚠️ 任意（PR では実行されない） |
 
 あわせて次の設定が有効です。
 
@@ -141,7 +145,7 @@ if: github.event_name == 'push' || github.event_name == 'schedule' || github.eve
 
 ### マージ前に確認すること
 
-1. 必須 3 件（`gitleaks` / `trivy` / `zizmor`）が success であること。
+1. 必須 5 件（`gitleaks` / `trivy` / `zizmor` / `free-policy` / `CI gate`）が success であること。
 2. **任意のセキュリティ系チェックが failure / cancelled でないことを目視で確認する。** これらは自動ではマージをブロックしないため、確認を省略すると検知を素通しできてしまいます。
 3. `skipped` のジョブについて、上記のイベント分岐によるものか、パスフィルタによるものかを確認する。
 4. **同一リポジトリの PR の場合:** Security タブの Code scanning alerts に新規アラートが出ていないこと。
@@ -215,14 +219,14 @@ CI ランナーにシークレットが渡る前にブロックされるため�
   2. 無効化した理由と、その間の代替監視手段（どの層が検知を肩代わりするか。「検知限界と補完統制」の表から補完先を選ぶ）
   3. 再有効化の見込み時期と、再有効化したことを確認する方法（例: `gh run list --workflow <name>.yml --limit 3` で success を確認する）
 - **復旧・再有効化とロールバック:**
-  無効化の解除は、無効化時のコミットを `git revert` して元に戻すことを基本とします（設定変更を手作業で再現しない）。**ただし、ブランチ保護の必須チェック設定はリポジトリ内のどのファイルにも保存されていないため、`git revert` では復元できません。** 必須チェックを外していた場合は、GitHub の Settings > Branches > Branch protection rules 画面、または以下のように `gh api` に `strict` と元の 3 件の `contexts` を含む JSON 本文を渡して（書き込み権限が必要）、先に必須チェックを元の 3 件へ明示的に復元してください。復元後、次の読み取り専用コマンドで結果を検証します。
+  無効化の解除は、無効化時のコミットを `git revert` して元に戻すことを基本とします（設定変更を手作業で再現しない）。**ただし、ブランチ保護の必須チェック設定は本リポジトリのどのファイルにも保存されていないため、本リポジトリの `git revert` では復元できません。** 必須チェックの定義の正は、別リポジトリ `genzouw/genzouw.com` の Terraform です。必須チェックを外していた場合は、その定義が下の 5 件であることを確かめてから適用してください。すぐに適用できないときは、GitHub の Settings > Branches > Branch protection rules 画面、または以下のように `gh api` に `strict` と 5 件の `contexts` を含む JSON 本文を渡して（書き込み権限が必要）、先に 5 件へ明示的に復元してください。GitHub 側だけを変えると、次の適用で Terraform の定義に戻ります。復元後、次の読み取り専用コマンドで結果を検証します。
 
   ```console
   $ cat <<'JSON' | gh api --method PATCH repos/genzouw/toique/branches/main/protection/required_status_checks --input -
-  {"strict":true,"contexts":["zizmor / zizmor","trivy / Trivy filesystem scan","gitleaks / Scan for leaked secrets"]}
+  {"strict":true,"contexts":["zizmor / zizmor","trivy / Trivy filesystem scan","gitleaks / Scan for leaked secrets","free-policy / Free-only policy check","CI gate"]}
   JSON
   $ gh api repos/genzouw/toique/branches/main/protection --jq '.required_status_checks.contexts'
-  ["zizmor / zizmor","trivy / Trivy filesystem scan","gitleaks / Scan for leaked secrets"]
+  ["zizmor / zizmor","trivy / Trivy filesystem scan","gitleaks / Scan for leaked secrets","free-policy / Free-only policy check","CI gate"]
   ```
 
   再有効化後は、無効化していた期間に積み上がった変更を取りこぼさないよう、対象ワークフローを `workflow_dispatch` で実行し、その結果を確認してください。**検査範囲はワークフローにより異なります。** `gitleaks` は常に `--log-opts="--all"` で全コミットを検査し（マージコミットの差分は対象外）、`TruffleHog` は `workflow_dispatch` 実行時に起点なし（履歴全体）で検査するため、いずれも無効化期間中の履歴を含めて検査できます（ただし、どちらもマージコミットの差分で加えたシークレットは検出できません）。一方 `detect-secrets` は `workflow_dispatch` / `schedule` 実行時（および統合型週次 `secret-scan.yml` の実行時）、現在の `HEAD` のツリー1点のみを検査する設計であり、履歴を遡りません。無効化期間中に一時的に追加され復旧前に削除されたシークレットまで検査したい場合は、`gitleaks` または `TruffleHog` の結果で確認してください。
