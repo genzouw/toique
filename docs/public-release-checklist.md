@@ -83,7 +83,7 @@
 | 1-3 | Settings → Environments → `production` を作成。Required reviewers = @genzouw、wait timer 5〜10 分、prod 系 Secret (`CLOUDFLARE_*`, `ADMIN_*`, `OPERATOR_EMAILS`, `DOGFOODING_EMAILS`) を environment-scoped に移動                                                                     | Critical |
 | 1-4 | Settings → Actions → General: Workflow permissions = `Read repository contents`、`Allow GitHub Actions to create and approve pull requests` = OFF、Fork PR workflows = `Require approval for all outside collaborators`                                                                | High     |
 | 1-5 | Settings → Actions → General → Allowed actions: `Allow select actions` + `Require actions to be pinned to a full-length commit SHA`（前回 M-1 の `actions_sha_pinning_required` と等価）                                                                                               | High     |
-| 1-6 | 隣接リポ `genzouw.com/terraform` の `"toique"` 定義を `visibility = "public"` に変更し、上記設定が IaC で固定化されるようにする（前回ドキュメント末尾の推奨設定参照）                                                                                                                  | High     |
+| 1-6 | 隣接リポ `genzouw.com/terraform` の `"toique"` 定義を `visibility = "public"` に変更し、上記設定が IaC で固定化されるようにする（前回ドキュメント末尾の推奨設定は 2026-05-17 時点の記録。必須チェックは 1-2 の計 5 件にする）                                                          | High     |
 
 ### フェーズ 2: 公開後 **24〜72 時間以内**
 
