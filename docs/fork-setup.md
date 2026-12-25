@@ -193,6 +193,12 @@ done
 
 それぞれの値は本番運用で個別に発行する (DB URL、Better Auth セッション秘密鍵、Stripe 鍵、Resend API キー、管理ユーザーのパスワード)。
 
+### 3-6. Cloud Run サービスの初回作成
+
+`deploy.yml` は `--no-traffic` でデプロイする。サービスがまだ無い状態では、このオプションを使えない。初回だけは [`docs/manual-deploy.md`](manual-deploy.md) の Backend の手順で、手動でデプロイしてサービスを作る。
+
+サービス名（`CLOUD_RUN_SERVICE`）は 37 文字以内にする。`deploy.yml` はタグ `candidate` を付けてデプロイする。タグとサービス名の合計が 46 文字を超えると、デプロイに失敗する。サービス名は作成後に変更できない。
+
 ## 4. Cloudflare 側のセットアップ
 
 1. Cloudflare Pages で新規プロジェクトを作成 (プロジェクト名は `CF_PAGES_PROJECT` Variables と一致させる)
@@ -262,7 +268,7 @@ npm ci
 2. `.github/workflows/ci.yml` が成功（`main` への push では、変更したパスに関係なく backend / frontend / E2E / マイグレーションの検査をすべて実行する）
 3. `.github/workflows/deploy.yml` が `workflow_run` で起動。CI が `push` で成功し、そのコミットが `main` の最新と一致するときだけデプロイする（一致しなければスキップする）。実行中のデプロイは取り消さず、次のデプロイは終了を待つ
 4. 各 deploy ジョブの先頭で preflight validation 実行 (Variables 未設定で fail fast)
-5. backend と backup を並行してデプロイし、backend の成功後に frontend をデプロイする
+5. backend と backup を並行してデプロイし、backend の成功後に frontend をデプロイする。backend は新しいリビジョンをトラフィック 0% でデプロイし、タグ付き URL で `/health`・`/api/auth/get-session`・CORS preflight を検査してから切り替える（検査に落ちると、直前のリビジョンが公開されたままになる）
 6. smoke-test ジョブが本番の `/health`・CORS preflight・CSP の `connect-src`・特商法表記のプレースホルダ残り・CSP 違反レポートの受信口（`/api/csp-report` への `text/plain` の `POST` に `415`）を検査（失敗しても本番は元に戻らない）。同じ検査は `production-smoke.yml` が 3 時間おきにも実行する
 
 CI 経由が使えない場合は `docs/manual-deploy.md` のローカル手動デプロイ手順を参照。

@@ -114,7 +114,7 @@ unset DATABASE_URL
 
 ### 3. Cloud Run へデプロイ
 
-環境変数にカンマを含む値 (`CORS_ORIGIN`) があるため、`--env-vars-file` (YAML) を使うのが安全。
+環境変数にカンマを含む値 (`CORS_ORIGIN`) があるため、`--env-vars-file` (YAML) を使うのが安全。`BETTER_AUTH_URL` には、`deploy.yml` と同じく API の独自ドメインを設定する。Cloud Run の URL (`*.run.app`) は指定しない。`--env-vars-file` は環境変数を置き換えるため、`DOGFOODING_EMAILS` も省かずに指定する（GitHub Actions Secrets に設定していない場合は `""` にする）。
 
 ```bash
 cat > /tmp/cloud-run-env.yaml <<'EOF'
@@ -126,6 +126,8 @@ MAIL_FROM: "Toique <MAIL_FROM_ADDRESS>"
 CONTACT_FROM: "Toique <MAIL_FROM_ADDRESS>"
 OPERATOR_EMAILS: "<OPERATOR_EMAIL>"
 ADMIN_USERNAME: "admin"
+DOGFOODING_EMAILS: "<DOGFOODING_EMAILS>"
+BETTER_AUTH_URL: "https://<API_DOMAIN>"
 EOF
 
 gcloud run deploy "$CLOUD_RUN_SERVICE" \
@@ -145,16 +147,23 @@ gcloud run deploy "$CLOUD_RUN_SERVICE" \
 rm /tmp/cloud-run-env.yaml
 ```
 
-### 4. BETTER_AUTH_URL を更新
+### 4. トラフィックを切り替える
 
-`deploy.yml` と同じく、`BETTER_AUTH_URL` 環境変数に API の独自ドメインを設定する。Cloud Run の URL (`*.run.app`) は指定しない。
+`deploy.yml` は `--no-traffic` でデプロイし、検査したリビジョンを名前で指定して切り替えるため、CI でのデプロイの後は、最新のリビジョンへ自動ではトラフィックが流れない。最後に、最新のリビジョンへ切り替える。手動デプロイでは、CI が公開前に行う応答の検査は実行されない。
 
 ```bash
-gcloud run services update "$CLOUD_RUN_SERVICE" \
+gcloud run services update-traffic "$CLOUD_RUN_SERVICE" \
   --region="$GCP_REGION" \
   --project="$GCP_PROJECT_ID" \
-  --update-env-vars "BETTER_AUTH_URL=https://${API_DOMAIN:?}"
+  --to-latest
 ```
+
+トラフィックがリビジョン名で固定されている間は、`gcloud run services update` で設定だけを変えても、公開中のリビジョンには反映されない。反映するには、上の `update-traffic` のコマンドで切り替える。
+
+ただし、次の場合は、設定を変えただけのリビジョンへ切り替えない。そのリビジョンは最後にデプロイしたイメージを引き継ぐため、問題のある版が公開される。
+
+- 直前の Deploy が公開前の検査で失敗している場合は、先に原因を直して、Deploy を成功させる。
+- ロールバックでトラフィックを旧リビジョンに固定している場合は、`gcloud run services update` に `--image=<戻り先のイメージ>` を付けて設定を変えてから切り替える。戻り先のイメージは、[ロールバック](#ロールバック)で確認する `status.imageDigest` の値である。
 
 ## ② Backup Job のデプロイ
 
@@ -228,6 +237,13 @@ backend のデプロイが成功してから frontend をデプロイするの�
 
 backend が壊れた場合、即時切り戻しは以下の順で行う。Artifact Registry のクリーンアップポリシーは、イメージごとの最新 3 件を除き、7 日を過ぎた版を削除する。そのため、トラフィックを戻す前に、戻り先のリビジョンのイメージが残っていることを確認する。
 
+下のリビジョン一覧には、公開前の検査に落ちたリビジョンも並ぶ。戻り先は、公開したことのあるリビジョンから選ぶ。名前が `-gha-<run ID>-<試行回数>` で終わるリビジョンは、次のコマンドが `success` を出力すれば、その実行で公開されている。この形でない名前のリビジョンは、手動デプロイか、公開前の検査を導入する前の CI で作られたもので、このコマンドでは確かめられない。
+
+```bash
+gh run view <run ID> --attempt <試行回数> --json jobs \
+  --jq '.jobs[] | select(.name == "Backend (Cloud Run)") | .steps[] | select(.name == "Route traffic to the verified revision") | .conclusion'
+```
+
 ```bash
 # 直近のリビジョン一覧
 gcloud run revisions list \
@@ -242,7 +258,15 @@ IMAGE="$(gcloud run revisions describe <旧リビジョン名> \
 gcloud artifacts docker images describe "$IMAGE"
 ```
 
-イメージが残っていない場合は、[`infra/README.md` の「古い版を再ビルドして戻す手順」](../infra/README.md#artifact-registry-クリーンアップポリシー初回適用時の注意)を使う。残っている場合は、トラフィックを戻す。
+`deploy.yml` はデプロイのたびに新しいリビジョンへトラフィックを切り替える。戻す前にデプロイのワークフローを止めないと、原因を直す前に別の変更が main に入ったとき、不具合のある版が再び公開される。
+
+```bash
+gh workflow disable deploy.yml
+```
+
+止める前に始まった Deploy の実行が残っている場合は、完了を待つか取り消してから、トラフィックを戻す。
+
+イメージが残っていない場合は、[`infra/README.md` の「古い版を再ビルドして戻す手順」](../infra/README.md#artifact-registry-クリーンアップポリシー初回適用時の注意)を使う。この場合もワークフローは止めたままにして、revert を main にマージした後に、この節の末尾の手順で再開する。残っている場合は、トラフィックを戻す。
 
 ```bash
 # 100% トラフィックを旧リビジョンへ戻す
@@ -250,6 +274,26 @@ gcloud run services update-traffic "$CLOUD_RUN_SERVICE" \
   --to-revisions=<旧リビジョン名>=100 \
   --region="$GCP_REGION" \
   --project="$GCP_PROJECT_ID"
+```
+
+`deploy.yml` はリビジョンに `candidate` タグを付ける。タグ付き URL は、トラフィックが 0% のリビジョンにも認証なしで届き、本番の DB と Secret に接続する。不具合のある版を直接呼び出せないように、タグを外す。
+
+```bash
+gcloud run services update-traffic "$CLOUD_RUN_SERVICE" \
+  --region="$GCP_REGION" \
+  --project="$GCP_PROJECT_ID" \
+  --remove-tags=candidate
+```
+
+公開前の検査に落ちた版にもタグは残り、次のデプロイでタグが移るまで呼び出せる。調査に URL を使い終えたら、同じコマンドで外す。
+
+原因を直した変更を main にマージするまでは、ワークフローを止めたままにする。先に再開すると、停止中に main へ入った未修正のコミットの CI が再開後に成功した場合に、そのコミットがデプロイされる。修正をマージした後に再開し、main の最新コミットの CI を再実行する。停止中に完了した CI は Deploy を起動しないため、再実行が必要になる。CI がまだ実行中の場合は、再実行せずに完了を待つ。
+
+```bash
+gh workflow enable deploy.yml
+
+gh run list --workflow=ci.yml --branch=main --event=push --limit=1
+gh run rerun <上で表示された run の ID>
 ```
 
 frontend は Cloudflare Pages の「Deployments」画面から「Rollback」ボタンで戻せる (CLI からも `wrangler pages deployment` 経由で可能)。
