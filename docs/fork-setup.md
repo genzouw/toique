@@ -197,7 +197,7 @@ done
 
 `deploy.yml` は `--no-traffic` でデプロイする。サービスがまだ無い状態では、このオプションを使えない。初回だけは [`docs/manual-deploy.md`](manual-deploy.md) の Backend の手順で、手動でデプロイしてサービスを作る。
 
-サービス名（`CLOUD_RUN_SERVICE`）は 40 文字以内にする。`deploy.yml` はリビジョン名を `<サービス名>-gha-<run ID>-<試行回数>` にするため、63 文字を超えるとデプロイに失敗する。サービス名は作成後に変更できない。
+サービス名（`CLOUD_RUN_SERVICE`）は 37 文字以内にする。`deploy.yml` はタグ `candidate` を付けてデプロイする。タグとサービス名の合計が 46 文字を超えると、デプロイに失敗する。サービス名は作成後に変更できない。
 
 ## 4. Cloudflare 側のセットアップ
 
