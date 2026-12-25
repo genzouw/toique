@@ -114,7 +114,7 @@ unset DATABASE_URL
 
 ### 3. Cloud Run へデプロイ
 
-環境変数にカンマを含む値 (`CORS_ORIGIN`) があるため、`--env-vars-file` (YAML) を使うのが安全。
+環境変数にカンマを含む値 (`CORS_ORIGIN`) があるため、`--env-vars-file` (YAML) を使うのが安全。`BETTER_AUTH_URL` には、`deploy.yml` と同じく API の独自ドメインを設定する。Cloud Run の URL (`*.run.app`) は指定しない。
 
 ```bash
 cat > /tmp/cloud-run-env.yaml <<'EOF'
@@ -126,6 +126,7 @@ MAIL_FROM: "Toique <MAIL_FROM_ADDRESS>"
 CONTACT_FROM: "Toique <MAIL_FROM_ADDRESS>"
 OPERATOR_EMAILS: "<OPERATOR_EMAIL>"
 ADMIN_USERNAME: "admin"
+BETTER_AUTH_URL: "https://<API_DOMAIN>"
 EOF
 
 gcloud run deploy "$CLOUD_RUN_SERVICE" \
@@ -145,16 +146,7 @@ gcloud run deploy "$CLOUD_RUN_SERVICE" \
 rm /tmp/cloud-run-env.yaml
 ```
 
-### 4. BETTER_AUTH_URL を更新してトラフィックを切り替える
-
-`BETTER_AUTH_URL` 環境変数に、`deploy.yml` と同じく API の独自ドメインを設定する。Cloud Run の URL (`*.run.app`) は指定しない。
-
-```bash
-gcloud run services update "$CLOUD_RUN_SERVICE" \
-  --region="$GCP_REGION" \
-  --project="$GCP_PROJECT_ID" \
-  --update-env-vars "BETTER_AUTH_URL=https://${API_DOMAIN:?}"
-```
+### 4. トラフィックを切り替える
 
 `deploy.yml` は `--no-traffic` でデプロイし、検査したリビジョンを名前で指定して切り替えるため、CI でのデプロイの後は、最新のリビジョンへ自動ではトラフィックが流れない。最後に、最新のリビジョンへ切り替える。手動デプロイでは、CI が公開前に行う応答の検査は実行されない。
 
