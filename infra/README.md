@@ -256,7 +256,7 @@ CI の完了で新しく始まる Deploy は、CI を通った main の最新コ
 
 4. 戻り先のコードが現在の DB スキーマで動くことを確認して、コミットする。
 5. PR を作成して main へマージする。
-6. 戻り先の `deploy.yml` がトラフィック 0% でのデプロイ（`no_traffic: true`）を導入する前の版の場合は、Deploy の成功を確認した後に、次のコマンドで最新のリビジョンへ切り替える。手順 2 で `deploy.yml` も旧版に戻り、旧版はトラフィックを切り替えないため、実行しないと Backend は不具合のある版のままになる。
+6. 戻り先の `deploy.yml` がトラフィック 0% でのデプロイ（`no_traffic: true`）を導入する前の版の場合は、Deploy の実行が終わるのを待ち、`Backend (Cloud Run)` ジョブの成功を確認した後に、次のコマンドで最新のリビジョンへ切り替える。手順 2 で `deploy.yml` も旧版に戻り、旧版はトラフィックを切り替えないため、実行しないと Backend は不具合のある版のままになる。旧版の smoke-test は切り替え前の不具合のある版を検査するため、Deploy 全体は失敗することがある。
 
    ```bash
    gcloud run services update-traffic <サービス名> \
@@ -264,6 +264,8 @@ CI の完了で新しく始まる Deploy は、CI を通った main の最新コ
      --project=<GCP_PROJECT_ID> \
      --to-latest
    ```
+
+   切り替えた後に `gh workflow run production-smoke.yml` を実行し、本番の検査が成功することを確認する。
 
    該当するかは `git grep -n 'no_traffic: true' <戻り先> -- :/.github/workflows/deploy.yml` で確かめる（何も出力されなければ該当する）。手順 2 は本書も戻り先の版に戻すため、この手順は revert の前に控える。
 
