@@ -158,6 +158,8 @@ gcloud run services update-traffic "$CLOUD_RUN_SERVICE" \
   --to-latest
 ```
 
+トラフィックがリビジョン名で固定されている間は、`gcloud run services update` で設定だけを変えても、公開中のリビジョンには反映されない。反映するには、同じコマンドで切り替える。ただし、直前の Deploy が公開前の検査で失敗している場合は切り替えない。設定を変えたリビジョンも、検査に落ちたイメージを引き継ぐためである。先に原因を直して、Deploy を成功させる。
+
 ## ② Backup Job のデプロイ
 
 `backup/Dockerfile` をビルドして Cloud Run Job (`db-backup`) を更新する。
