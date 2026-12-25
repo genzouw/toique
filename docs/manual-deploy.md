@@ -145,15 +145,24 @@ gcloud run deploy "$CLOUD_RUN_SERVICE" \
 rm /tmp/cloud-run-env.yaml
 ```
 
-### 4. BETTER_AUTH_URL を更新
+### 4. BETTER_AUTH_URL を更新してトラフィックを切り替える
 
-`deploy.yml` と同じく、`BETTER_AUTH_URL` 環境変数に API の独自ドメインを設定する。Cloud Run の URL (`*.run.app`) は指定しない。
+`BETTER_AUTH_URL` 環境変数に、`deploy.yml` と同じく API の独自ドメインを設定する。Cloud Run の URL (`*.run.app`) は指定しない。
 
 ```bash
 gcloud run services update "$CLOUD_RUN_SERVICE" \
   --region="$GCP_REGION" \
   --project="$GCP_PROJECT_ID" \
   --update-env-vars "BETTER_AUTH_URL=https://${API_DOMAIN:?}"
+```
+
+`deploy.yml` は `--no-traffic` でデプロイするため、最新のリビジョンへ自動ではトラフィックが流れない状態になっていることがある（CI の検査に落ちた後など）。最後に、最新のリビジョンへ切り替える。手動デプロイでは、CI が公開前に行う応答の検査は実行されない。
+
+```bash
+gcloud run services update-traffic "$CLOUD_RUN_SERVICE" \
+  --region="$GCP_REGION" \
+  --project="$GCP_PROJECT_ID" \
+  --to-latest
 ```
 
 ## ② Backup Job のデプロイ
@@ -241,6 +250,16 @@ IMAGE="$(gcloud run revisions describe <旧リビジョン名> \
   --format='value(status.imageDigest)')"
 gcloud artifacts docker images describe "$IMAGE"
 ```
+
+`deploy.yml` はデプロイのたびに最新のリビジョンへトラフィックを切り替える。戻す前にデプロイのワークフローを止めないと、原因を直す前に別の変更が main に入ったとき、不具合のある版が再び公開される。
+
+```bash
+gh workflow disable deploy.yml
+```
+
+止める前に始まった Deploy の実行が残っている場合は、完了を待つか取り消してから、トラフィックを戻す。
+
+原因を直した変更が main に入る前に、`gh workflow enable deploy.yml` で再開する。停止中に main へ入った変更はデプロイされないため、再開後にマージする変更の CI の成功でまとめて反映される。
 
 イメージが残っていない場合は、[`infra/README.md` の「古い版を再ビルドして戻す手順」](../infra/README.md#artifact-registry-クリーンアップポリシー初回適用時の注意)を使う。残っている場合は、トラフィックを戻す。
 

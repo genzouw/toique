@@ -23,7 +23,7 @@ jobs:
   # デプロイが成功扱いでも本番が壊れている状態 (#1076 の CORS 設定漏れ、#233 の CSP 設定漏れ) と、
   # デプロイを伴わない停止 (DB 接続の失効、環境変数や CSP の手作業の変更) を検出する。
   # 検出までが役割で、失敗しても本番は元に戻らない。
-  # 戻すときは `gcloud run services update-traffic` で直前のリビジョンへ手で切り替える。
+  # 戻すときは docs/manual-deploy.md の「ロールバック」に従う。
   smoke-test:
     name: Smoke test (production)
     # 呼び出し側のジョブには runs-on を書けないため、呼び出される側に置く。

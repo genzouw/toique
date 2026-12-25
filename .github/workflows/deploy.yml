@@ -57,8 +57,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    outputs:
-      service_url: ${{ steps.deploy.outputs.url }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -224,15 +222,21 @@ jobs:
             kv OPERATOR_EMAILS "$OPERATOR_EMAILS" secret
             kv ADMIN_USERNAME "$ADMIN_USERNAME" secret
             kv DOGFOODING_EMAILS "$DOGFOODING_EMAILS" secret
+            # Cloud Run の URL (*.run.app) ではなく API の独自ドメインを指定する。
+            # デプロイ後に別のステップで足すと、検査したものと違うリビジョンができるため、ここで渡す。
+            kv BETTER_AUTH_URL "https://${API_DOMAIN}"
             echo 'MAPPING_EOF'
           } >> "$GITHUB_OUTPUT"
 
+      # トラフィック 0% でデプロイし、タグ付き URL の検査に通ってから切り替える。
       - id: deploy
         uses: google-github-actions/deploy-cloudrun@2028e2d7d30a78c6910e0632e48dd561b064884d # v3.0.1
         with:
           service: ${{ env.CLOUD_RUN_SERVICE }}
           region: ${{ env.GCP_REGION }}
           image: ${{ steps.resolve-backend.outputs.image }}
+          no_traffic: true
+          tag: candidate
           flags: >-
             --min-instances=0
             --max-instances=3
@@ -244,12 +248,54 @@ jobs:
           env_vars: ${{ steps.cloud-run-env-vars.outputs.mapping }}
           secrets: ${{ steps.cloud-run-secrets.outputs.mapping }}
 
-      - name: Set BETTER_AUTH_URL to public custom domain
+      # 本番の環境変数の渡し方の誤り (#1076) を、公開する前に検出する。
+      # 失敗するとトラフィックは直前のリビジョンに残り、needs で待つ Frontend もデプロイされない。
+      # 独自ドメイン側の設定は対象外で、公開後の production-smoke.yml が検査する。
+      - name: Verify candidate revision
+        env:
+          NEW_URL: ${{ steps.deploy.outputs.url }}
+          CORS_ORIGIN: ${{ vars.CORS_ORIGIN }}
         run: |
-          gcloud run services update "${CLOUD_RUN_SERVICE}" \
+          # タグ付き URL を取得できないと、出力はサービスの URL になり、公開中の古いリビジョンを検査してしまう。
+          case "$NEW_URL" in
+            https://candidate---*) ;;
+            *) echo "::error::candidate の URL を取得できません (${NEW_URL})"; exit 1 ;;
+          esac
+          for path in /health /api/auth/get-session; do
+            status="$(curl -sS --max-time 30 --retry 5 --retry-delay 5 --retry-all-errors \
+              -f -o /dev/null -w '%{http_code}' "${NEW_URL}${path}")" || true
+            if [ "$status" != 200 ]; then
+              echo "::error::GET ${path} returned ${status}"
+              exit 1
+            fi
+          done
+          # CORS_ORIGIN の分け方は production-smoke.yml と揃える。
+          count=0
+          while IFS= read -r origin; do
+            [ -n "$origin" ] || continue
+            count=$((count + 1))
+            headers="$(curl -fsS --max-time 30 --retry 3 --retry-all-errors -o /dev/null -D - \
+              -X OPTIONS "${NEW_URL}/api/auth/sign-in/email" \
+              -H "Origin: ${origin}" -H 'Access-Control-Request-Method: POST' | tr -d '\r')"
+            if ! grep -qixF "access-control-allow-origin: ${origin}" <<< "$headers" \
+              || ! grep -qixF 'access-control-allow-credentials: true' <<< "$headers"; then
+              echo "::error::CORS preflight from ${origin} is not allowed"
+              exit 1
+            fi
+          done < <(printf '%s\n' "$CORS_ORIGIN" | tr ',' '\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s#/$##')
+          # 1 件も検査せずに成功しないようにする。
+          if [ "$count" -eq 0 ]; then
+            echo '::error::CORS_ORIGIN has no origin to check'
+            exit 1
+          fi
+
+      # --no-traffic でデプロイすると、以後も最新のリビジョンへ自動では流れないため、毎回切り替える。
+      - name: Route traffic to the verified revision
+        run: |
+          gcloud run services update-traffic "${CLOUD_RUN_SERVICE}" \
             --region="${GCP_REGION}" \
             --project="${GCP_PROJECT_ID}" \
-            --update-env-vars "BETTER_AUTH_URL=https://${API_DOMAIN}"
+            --to-latest
 
   deploy-backup:
     name: Backup Job (Cloud Run Jobs)
