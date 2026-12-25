@@ -6,10 +6,11 @@ import SEOMetadata from '../components/SEOMetadata';
 import LoadingButton from '../components/LoadingButton';
 import ErrorAlert from '../components/ErrorAlert';
 import { API_BASE_URL } from '../lib/api-base-url';
+import { readHiddenToken } from '../lib/url-token';
 
 export default function ResetPassword() {
   const [params] = useSearchParams();
-  const token = params.get('token') ?? '';
+  const token = params.get('token') ?? readHiddenToken() ?? '';
   const errorParam = params.get('error');
 
   const [password, setPassword] = useState('');

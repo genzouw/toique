@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router';
 import { AuthLayout } from '../components/AuthLayout';
 import SEOMetadata from '../components/SEOMetadata';
 import { API_BASE_URL } from '../lib/api-base-url';
+import { readHiddenToken } from '../lib/url-token';
 
 type Status = 'pending' | 'success' | 'error';
 
@@ -52,7 +53,7 @@ async function verifyEmail(token: string): Promise<string | null> {
  */
 export default function VerifyEmail() {
   const [params] = useSearchParams();
-  const token = params.get('token');
+  const token = params.get('token') ?? readHiddenToken();
 
   // どのトークンの結果かを持ち、URL のトークンが変わったら確認中に戻す。
   const [result, setResult] = useState<{
