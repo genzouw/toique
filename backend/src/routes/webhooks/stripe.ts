@@ -12,7 +12,9 @@ const app = new Hono();
 const LOCKED_REQUEST_OPTIONS = { timeout: 5000, maxNetworkRetries: 0 };
 
 /** サブスクリプションの status に対応するテナントの更新内容。変えない status は undefined */
-function billingChangeFor(status: Stripe.Subscription.Status) {
+function billingChangeFor(
+  status: Stripe.Subscription.Status,
+): Partial<typeof tenants.$inferInsert> | undefined {
   switch (status) {
     case 'active':
       return { plan: 'pro' };
