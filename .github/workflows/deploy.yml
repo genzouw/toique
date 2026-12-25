@@ -384,6 +384,9 @@ jobs:
     name: Frontend (Cloudflare Pages)
     needs: deploy-backend
     runs-on: ubuntu-latest
+    # CLOUDFLARE_API_TOKEN は、main からだけ使えるこの Environment の Secret に置く。
+    # 外すと、トークンを main 以外のブランチのワークフローから読める場所へ戻すことになる (#1329)。
+    environment: production
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
     if: github.event.workflow_run.conclusion == 'success'
@@ -405,7 +408,7 @@ jobs:
           missing=0
           for v in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do # free-policy: allow Cloudflare Pages の Free プランの範囲で、課金 API ではない (TASK-54, 人間確認済み)
             if [ -z "${!v}" ]; then
-              echo "::error::Repository secret '$v' is not set. Define it in Settings → Secrets and variables → Actions before running this workflow."
+              echo "::error::Secret '$v' is not set. Define CLOUDFLARE_API_TOKEN in Settings → Environments → production, and CLOUDFLARE_ACCOUNT_ID in Settings → Secrets and variables → Actions." # free-policy: allow Cloudflare Pages の Free プランの範囲で、課金 API ではない (TASK-54, 人間確認済み)
               missing=1
             fi
           done
