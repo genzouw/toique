@@ -47,6 +47,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      # デプロイするリビジョンと、公開するリビジョンの名前を一致させる。
+      REVISION_SUFFIX: gha-${{ github.run_id }}-${{ github.run_attempt }}
     # workflow_run の github.sha は main の最新コミットで、CI を通ったコミットとは限らない。
     # 一致しないときは、最新コミットの CI の完了で始まる Deploy に任せる。
     # 条件はワークフローの concurrency と揃える。
@@ -237,6 +239,7 @@ jobs:
           image: ${{ steps.resolve-backend.outputs.image }}
           no_traffic: true
           tag: candidate
+          suffix: ${{ env.REVISION_SUFFIX }}
           flags: >-
             --min-instances=0
             --max-instances=3
@@ -290,12 +293,13 @@ jobs:
           fi
 
       # --no-traffic でデプロイすると、以後も最新のリビジョンへ自動では流れないため、毎回切り替える。
+      # 検査後に手動デプロイなどで作られた未検査のリビジョンを公開しないように、名前で指定する。
       - name: Route traffic to the verified revision
         run: |
           gcloud run services update-traffic "${CLOUD_RUN_SERVICE}" \
             --region="${GCP_REGION}" \
             --project="${GCP_PROJECT_ID}" \
-            --to-latest
+            --to-revisions="${CLOUD_RUN_SERVICE}-${REVISION_SUFFIX}=100"
 
   deploy-backup:
     name: Backup Job (Cloud Run Jobs)

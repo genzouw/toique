@@ -156,7 +156,7 @@ gcloud run services update "$CLOUD_RUN_SERVICE" \
   --update-env-vars "BETTER_AUTH_URL=https://${API_DOMAIN:?}"
 ```
 
-`deploy.yml` は `--no-traffic` でデプロイするため、最新のリビジョンへ自動ではトラフィックが流れない状態になっていることがある（CI の検査に落ちた後など）。最後に、最新のリビジョンへ切り替える。手動デプロイでは、CI が公開前に行う応答の検査は実行されない。
+`deploy.yml` は `--no-traffic` でデプロイし、検査したリビジョンを名前で指定して切り替えるため、CI でのデプロイの後は、最新のリビジョンへ自動ではトラフィックが流れない。最後に、最新のリビジョンへ切り替える。手動デプロイでは、CI が公開前に行う応答の検査は実行されない。
 
 ```bash
 gcloud run services update-traffic "$CLOUD_RUN_SERVICE" \
@@ -251,7 +251,7 @@ IMAGE="$(gcloud run revisions describe <旧リビジョン名> \
 gcloud artifacts docker images describe "$IMAGE"
 ```
 
-`deploy.yml` はデプロイのたびに最新のリビジョンへトラフィックを切り替える。戻す前にデプロイのワークフローを止めないと、原因を直す前に別の変更が main に入ったとき、不具合のある版が再び公開される。
+`deploy.yml` はデプロイのたびに新しいリビジョンへトラフィックを切り替える。戻す前にデプロイのワークフローを止めないと、原因を直す前に別の変更が main に入ったとき、不具合のある版が再び公開される。
 
 ```bash
 gh workflow disable deploy.yml
