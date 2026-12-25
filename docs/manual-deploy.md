@@ -114,7 +114,7 @@ unset DATABASE_URL
 
 ### 3. Cloud Run へデプロイ
 
-環境変数にカンマを含む値 (`CORS_ORIGIN`) があるため、`--env-vars-file` (YAML) を使うのが安全。`BETTER_AUTH_URL` には、`deploy.yml` と同じく API の独自ドメインを設定する。Cloud Run の URL (`*.run.app`) は指定しない。
+環境変数にカンマを含む値 (`CORS_ORIGIN`) があるため、`--env-vars-file` (YAML) を使うのが安全。`BETTER_AUTH_URL` には、`deploy.yml` と同じく API の独自ドメインを設定する。Cloud Run の URL (`*.run.app`) は指定しない。`--env-vars-file` は環境変数を置き換えるため、`DOGFOODING_EMAILS` も省かずに指定する（GitHub Actions Secrets に設定していない場合は `""` にする）。
 
 ```bash
 cat > /tmp/cloud-run-env.yaml <<'EOF'
@@ -126,6 +126,7 @@ MAIL_FROM: "Toique <MAIL_FROM_ADDRESS>"
 CONTACT_FROM: "Toique <MAIL_FROM_ADDRESS>"
 OPERATOR_EMAILS: "<OPERATOR_EMAIL>"
 ADMIN_USERNAME: "admin"
+DOGFOODING_EMAILS: "<DOGFOODING_EMAILS>"
 BETTER_AUTH_URL: "https://<API_DOMAIN>"
 EOF
 
