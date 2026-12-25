@@ -269,6 +269,17 @@ gcloud run services update-traffic "$CLOUD_RUN_SERVICE" \
   --project="$GCP_PROJECT_ID"
 ```
 
+`deploy.yml` はリビジョンに `candidate` タグを付ける。タグ付き URL は、トラフィックが 0% のリビジョンにも認証なしで届き、本番の DB と Secret に接続する。不具合のある版を直接呼び出せないように、タグを外す。
+
+```bash
+gcloud run services update-traffic "$CLOUD_RUN_SERVICE" \
+  --region="$GCP_REGION" \
+  --project="$GCP_PROJECT_ID" \
+  --remove-tags=candidate
+```
+
+公開前の検査に落ちた版にもタグは残り、次のデプロイでタグが移るまで呼び出せる。調査に URL を使い終えたら、同じコマンドで外す。
+
 原因を直した変更を main にマージするまでは、ワークフローを止めたままにする。先に再開すると、停止中に main へ入った未修正のコミットの CI が再開後に成功した場合に、そのコミットがデプロイされる。修正をマージした後に再開し、main の最新コミットの CI を再実行する。停止中に完了した CI は Deploy を起動しないため、再実行が必要になる。CI がまだ実行中の場合は、再実行せずに完了を待つ。
 
 ```bash
