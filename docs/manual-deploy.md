@@ -259,8 +259,6 @@ gh workflow disable deploy.yml
 
 止める前に始まった Deploy の実行が残っている場合は、完了を待つか取り消してから、トラフィックを戻す。
 
-原因を直した変更が main に入る前に、`gh workflow enable deploy.yml` で再開する。停止中に main へ入った変更はデプロイされないため、再開後にマージする変更の CI の成功でまとめて反映される。
-
 イメージが残っていない場合は、[`infra/README.md` の「古い版を再ビルドして戻す手順」](../infra/README.md#artifact-registry-クリーンアップポリシー初回適用時の注意)を使う。残っている場合は、トラフィックを戻す。
 
 ```bash
@@ -269,6 +267,15 @@ gcloud run services update-traffic "$CLOUD_RUN_SERVICE" \
   --to-revisions=<旧リビジョン名>=100 \
   --region="$GCP_REGION" \
   --project="$GCP_PROJECT_ID"
+```
+
+原因を直した変更を main にマージするまでは、ワークフローを止めたままにする。先に再開すると、停止中に main へ入った未修正のコミットの CI が再開後に成功した場合に、そのコミットがデプロイされる。修正をマージした後に再開し、main の最新コミットの CI を再実行する。停止中に完了した CI は Deploy を起動しないため、再実行が必要になる。CI がまだ実行中の場合は、再実行せずに完了を待つ。
+
+```bash
+gh workflow enable deploy.yml
+
+gh run list --workflow=ci.yml --branch=main --event=push --limit=1
+gh run rerun <上で表示された run の ID>
 ```
 
 frontend は Cloudflare Pages の「Deployments」画面から「Rollback」ボタンで戻せる (CLI からも `wrangler pages deployment` 経由で可能)。
