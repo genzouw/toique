@@ -197,6 +197,8 @@ done
 
 `deploy.yml` は `--no-traffic` でデプロイする。サービスがまだ無い状態では、このオプションを使えない。初回だけは [`docs/manual-deploy.md`](manual-deploy.md) の Backend の手順で、手動でデプロイしてサービスを作る。
 
+サービス名（`CLOUD_RUN_SERVICE`）は 40 文字以内にする。`deploy.yml` はリビジョン名を `<サービス名>-gha-<run ID>-<試行回数>` にするため、63 文字を超えるとデプロイに失敗する。サービス名は作成後に変更できない。
+
 ## 4. Cloudflare 側のセットアップ
 
 1. Cloudflare Pages で新規プロジェクトを作成 (プロジェクト名は `CF_PAGES_PROJECT` Variables と一致させる)
