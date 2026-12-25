@@ -229,6 +229,13 @@ backend のデプロイが成功してから frontend をデプロイするの�
 
 backend が壊れた場合、即時切り戻しは以下の順で行う。Artifact Registry のクリーンアップポリシーは、イメージごとの最新 3 件を除き、7 日を過ぎた版を削除する。そのため、トラフィックを戻す前に、戻り先のリビジョンのイメージが残っていることを確認する。
 
+下のリビジョン一覧には、公開前の検査に落ちたリビジョンも並ぶ。戻り先は、公開したことのあるリビジョンから選ぶ。名前が `-gha-<run ID>-<試行回数>` で終わるリビジョンは、次のコマンドが `success` を出力すれば、その実行で公開されている。この形でない名前のリビジョンは、手動デプロイか、公開前の検査を導入する前の CI で作られたもので、このコマンドでは確かめられない。
+
+```bash
+gh run view <run ID> --attempt <試行回数> --json jobs \
+  --jq '.jobs[] | select(.name == "Backend (Cloud Run)") | .steps[] | select(.name == "Route traffic to the verified revision") | .conclusion'
+```
+
 ```bash
 # 直近のリビジョン一覧
 gcloud run revisions list \
