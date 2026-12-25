@@ -17,6 +17,6 @@ repos:
         args: ['--baseline', '.secrets.baseline', '--no-verify']
         exclude: '(^|/)\.secrets\.baseline$'
   - repo: https://github.com/trufflesecurity/trufflehog
-    rev: 4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # frozen: v3.100.1 # pragma: allowlist secret
+    rev: 1b6c76a75e7c73c7b84fab503cc15fe4d3b1a821 # frozen: v3.100.2 # pragma: allowlist secret
     hooks:
       - id: trufflehog
