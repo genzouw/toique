@@ -56,11 +56,11 @@
 
 ### 2-1. 必須 Secrets
 
-| 名前                    | 用途                                                         |
-| ----------------------- | ------------------------------------------------------------ |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare アカウント ID                                     |
-| `OPERATOR_EMAILS`       | 問い合わせの通知メールの宛先 (カンマ区切り)                  |
-| `ADMIN_USERNAME`        | 管理 UI のベーシック認証ユーザー名                           |
+| 名前                    | 用途                                        |
+| ----------------------- | ------------------------------------------- |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare アカウント ID                    |
+| `OPERATOR_EMAILS`       | 問い合わせの通知メールの宛先 (カンマ区切り) |
+| `ADMIN_USERNAME`        | 管理 UI のベーシック認証ユーザー名          |
 
 `CLOUDFLARE_API_TOKEN` は Repository Secrets に置かず、次の手順で `production` Environment に置く。Repository Secrets に置くと、`main` 以外のブランチに置いたワークフローからも読める。
 
