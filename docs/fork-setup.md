@@ -56,12 +56,17 @@
 
 ### 2-1. 必須 Secrets
 
-| 名前                    | 用途                                                         |
-| ----------------------- | ------------------------------------------------------------ |
-| `CLOUDFLARE_API_TOKEN`  | Cloudflare Pages デプロイ用 API トークン (`Pages:Edit` 権限) |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare アカウント ID                                     |
-| `OPERATOR_EMAILS`       | 問い合わせの通知メールの宛先 (カンマ区切り)                  |
-| `ADMIN_USERNAME`        | 管理 UI のベーシック認証ユーザー名                           |
+| 名前                    | 用途                                        |
+| ----------------------- | ------------------------------------------- |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare アカウント ID                    |
+| `OPERATOR_EMAILS`       | 問い合わせの通知メールの宛先 (カンマ区切り) |
+| `ADMIN_USERNAME`        | 管理 UI のベーシック認証ユーザー名          |
+
+`CLOUDFLARE_API_TOKEN` は Repository Secrets に置かず、次の手順で `production` Environment に置く。Repository Secrets に置くと、`main` 以外のブランチに置いたワークフローからも読める。
+
+1. `Settings → Environments` で `production` を作成する
+2. `Deployment branches and tags` を `Selected branches and tags` にし、`main` だけを許可する
+3. `Environment secrets` に `CLOUDFLARE_API_TOKEN`（Cloudflare Pages デプロイ用 API トークン。`Pages:Edit` 権限）を登録する
 
 ### 2-2. 任意 Secrets
 
@@ -202,7 +207,7 @@ done
 ## 4. Cloudflare 側のセットアップ
 
 1. Cloudflare Pages で新規プロジェクトを作成 (プロジェクト名は `CF_PAGES_PROJECT` Variables と一致させる)
-2. `https://dash.cloudflare.com/profile/api-tokens` で `Pages:Edit` 権限のトークンを発行し、`CLOUDFLARE_API_TOKEN` Secrets に設定
+2. `https://dash.cloudflare.com/profile/api-tokens` で `Pages:Edit` 権限のトークンを発行し、`production` Environment の `CLOUDFLARE_API_TOKEN` に設定 (手順は 2-1)
 3. アカウント ID を `CLOUDFLARE_ACCOUNT_ID` Secrets に設定
 4. (任意) custom domain を Pages プロジェクトに紐付け、`frontend/public/_redirects` のコメントを参考に `*.pages.dev` → custom domain の 301 を設定 (SEO duplicate content 対策)
 
