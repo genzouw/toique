@@ -1,12 +1,13 @@
+import { z } from 'zod';
 import { Hono } from 'hono';
 import { desc, eq } from 'drizzle-orm';
 import db from '../../db.js';
-import { contacts, tenants } from '../../schema.js';
+import { CONTACT_STATUSES, contacts, tenants } from '../../schema.js';
 import { idParam } from '../../lib/validation.js';
 
 const app = new Hono();
 
-const STATUS_VALUES = new Set(['new', 'in_review', 'done']);
+const statusBody = z.enum(CONTACT_STATUSES);
 
 // GET /:id と PATCH /:id のレスポンスに載せる列をそろえる。
 const contactColumns = {
@@ -78,8 +79,9 @@ app.patch('/:id', idParam, async (c) => {
   > | null;
   if (!body) return c.text('Invalid JSON', 400);
 
-  const status = typeof body.status === 'string' ? body.status : '';
-  if (!STATUS_VALUES.has(status)) return c.text('status is invalid', 400);
+  const parsed = statusBody.safeParse(body.status);
+  if (!parsed.success) return c.text('status is invalid', 400);
+  const status = parsed.data;
 
   const [updated] = await db
     .update(contacts)
