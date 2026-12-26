@@ -119,7 +119,7 @@
 | シナリオ                                                                     | 主な対策項目                                            |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------- |
 | 供給網攻撃（compromised Action）→ OIDC / Cloudflare Token 奪取               | 全 SHA pin + 1-5                                        |
-| Renovate の依存更新 PR で typosquat / dep-confusion を仕込まれて main マージ | 1-2, 1-3, 3-2                                           |
+| Renovate の依存更新 PR で typosquat / dep-confusion を仕込まれて main マージ | 1-2, 3-2                                                |
 | fork PR からの secret 奪取                                                   | 1-4, pull_request_target 不使用（確認済）               |
 | 公開後の DDoS / マイニング濫用で高額請求                                     | 0-8, Cloud Run max-instances, Cloudflare Bot Fight Mode |
 | DB ダンプ流出時の LINE 全テナント乗っ取り                                    | 0-3（LINE 暗号化）                                      |
