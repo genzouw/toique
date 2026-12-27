@@ -5,3 +5,10 @@
 # 本リポジトリでは全ファイルの所有者を @genzouw に集約する。
 
 * @genzouw
+
+# 本番 DB の書き換え・バックアップ・その監視に関わるファイル。
+# 所有者は上と同じだが、genzouw/dotfiles の gh-patrol は「*」以外の行があるパスの変更を
+# 自動マージせず、人のマージ待ちにする。消すと自動マージの対象になる (genzouw/dotfiles#2475)。
+/backup/ @genzouw
+/backend/drizzle.config.ts @genzouw
+/scripts/evaluate-db-backup-health.mjs @genzouw
