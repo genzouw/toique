@@ -11,6 +11,10 @@ vi.mock('../middleware/auth.js', () => ({
     await next();
   },
 }));
+// POST /contact の検証だけを確かめるため、Better Auth の初期化を避ける
+vi.mock('../auth/better-auth.js', () => ({
+  auth: { api: { getSession: async () => null } },
+}));
 
 const { default: formsRoute } = await import('./forms.js');
 const { default: lineChannelsRoute } = await import('./line-channels.js');
@@ -18,6 +22,7 @@ const { default: onboardingRoute } = await import('./onboarding.js');
 const { default: submissionsRoute } = await import('./submissions.js');
 const { default: adminUsersRoute } = await import('./admin/users.js');
 const { default: adminContactsRoute } = await import('./admin/contacts.js');
+const { default: contactRoute } = await import('./contact.js');
 
 function buildApp() {
   const app = new Hono();
@@ -37,6 +42,7 @@ function buildApp() {
   app.route('/submissions', submissionsRoute);
   app.route('/admin/users', adminUsersRoute);
   app.route('/admin/contacts', adminContactsRoute);
+  app.route('/contact', contactRoute);
   return app;
 }
 
@@ -166,6 +172,32 @@ describe('リクエストボディの検証', () => {
       JSON.stringify({ tenantName: 'a'.repeat(101) }),
     );
     expect(res.status).toBe(400);
+  });
+
+  it('POST /contact は許可値以外の category を 400 で弾く', async () => {
+    const res = await send(
+      'POST',
+      '/contact',
+      JSON.stringify({
+        name: 'n',
+        email: 'n@example.com',
+        category: 'foo',
+        subject: 's',
+        body: 'b',
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.text()).toBe('category is invalid');
+  });
+
+  it('PATCH /admin/contacts/:id は許可値以外の status を 400 で弾く', async () => {
+    const res = await send(
+      'PATCH',
+      `/admin/contacts/${FORM_ID}`,
+      JSON.stringify({ status: 'foo' }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.text()).toBe('status is invalid');
   });
 
   it('壊れた JSON は 500 ではなく 400 になる', async () => {

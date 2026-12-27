@@ -13,6 +13,25 @@ import {
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
+import type { PlanId } from './lib/plan-config.js';
+
+const PLAN_IDS = ['free', 'pro'] as const satisfies readonly PlanId[];
+const MEMBER_ROLES = ['admin', 'operator', 'viewer'] as const;
+export const FORM_STATUSES = ['draft', 'published', 'archived'] as const;
+const LINE_SESSION_STATUSES = [
+  'in_progress',
+  'completed',
+  'abandoned',
+] as const;
+const SUBMISSION_STATUSES = ['new', 'in_review', 'done'] as const;
+export const CONTACT_CATEGORIES = [
+  'bug',
+  'feature',
+  'pricing',
+  'consultation',
+  'other',
+] as const;
+export const CONTACT_STATUSES = ['new', 'in_review', 'done'] as const;
 
 // -----------------------------
 // Better Auth core tables
@@ -93,7 +112,7 @@ export const verifications = pgTable('verifications', {
 export const tenants = pgTable('tenants', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: text('name').notNull(),
-  plan: text('plan').notNull().default('free'),
+  plan: text('plan', { enum: PLAN_IDS }).notNull().default('free'),
   stripeCustomerId: text('stripe_customer_id'),
   stripeSubscriptionId: text('stripe_subscription_id'),
   createdAt: timestamp('created_at', { withTimezone: true })
@@ -112,7 +131,7 @@ export const tenantMembers = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    role: text('role').notNull().default('admin'), // admin / operator / viewer
+    role: text('role', { enum: MEMBER_ROLES }).notNull().default('admin'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -253,7 +272,7 @@ export const forms = pgTable(
       .notNull()
       .references(() => lineChannels.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
-    status: text('status').notNull().default('draft'), // draft / published / archived
+    status: text('status', { enum: FORM_STATUSES }).notNull().default('draft'),
     triggerKeyword: text('trigger_keyword'),
     schema: jsonb('schema').notNull(),
     version: integer('version').notNull().default(1),
@@ -284,7 +303,9 @@ export const lineSessions = pgTable(
       .references(() => forms.id, { onDelete: 'cascade' }),
     currentStep: text('current_step').notNull(),
     answers: jsonb('answers').notNull().default({}),
-    status: text('status').notNull().default('in_progress'), // in_progress / completed / abandoned
+    status: text('status', { enum: LINE_SESSION_STATUSES })
+      .notNull()
+      .default('in_progress'),
     startedAt: timestamp('started_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -310,7 +331,9 @@ export const submissions = pgTable(
       .notNull()
       .references(() => lineUsers.id, { onDelete: 'cascade' }),
     answers: jsonb('answers').notNull(),
-    status: text('status').notNull().default('new'), // new / in_review / done
+    status: text('status', { enum: SUBMISSION_STATUSES })
+      .notNull()
+      .default('new'),
     submittedAt: timestamp('submitted_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -341,11 +364,11 @@ export const contacts = pgTable('contacts', {
   }),
   name: text('name').notNull(),
   email: text('email').notNull(),
-  category: text('category').notNull(), // bug / feature / pricing / consultation / other
+  category: text('category', { enum: CONTACT_CATEGORIES }).notNull(),
   subject: text('subject').notNull(),
   body: text('body').notNull(),
   url: text('url'),
-  status: text('status').notNull().default('new'), // new / in_review / done
+  status: text('status', { enum: CONTACT_STATUSES }).notNull().default('new'),
   userAgent: text('user_agent'),
   ipAddress: text('ip_address'),
   createdAt: timestamp('created_at', { withTimezone: true })

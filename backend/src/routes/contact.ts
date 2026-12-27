@@ -1,7 +1,13 @@
+import { z } from 'zod';
 import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import db from '../db.js';
-import { contacts, tenantMembers, tenants } from '../schema.js';
+import {
+  CONTACT_CATEGORIES,
+  contacts,
+  tenantMembers,
+  tenants,
+} from '../schema.js';
 import { auth } from '../auth/better-auth.js';
 import { notifyContact } from '../lib/notify-contact.js';
 import { clientIp } from '../lib/client-ip.js';
@@ -9,13 +15,7 @@ import { createRateLimiter } from '../lib/rate-limiter.js';
 
 const app = new Hono();
 
-const CATEGORIES = new Set([
-  'bug',
-  'feature',
-  'pricing',
-  'consultation',
-  'other',
-]);
+const categoryBody = z.enum(CONTACT_CATEGORIES);
 
 // ------------------------------------
 // 簡易レート制限 (プロセスメモリ内)
@@ -50,8 +50,9 @@ app.post('/', async (c) => {
 
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   const email = typeof body.email === 'string' ? body.email.trim() : '';
-  const category =
-    typeof body.category === 'string' ? body.category.trim() : '';
+  const parsedCategory = categoryBody.safeParse(
+    typeof body.category === 'string' ? body.category.trim() : '',
+  );
   const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
   const content = typeof body.body === 'string' ? body.body.trim() : '';
   const url = typeof body.url === 'string' ? body.url.trim() : '';
@@ -59,7 +60,8 @@ app.post('/', async (c) => {
   if (!name || name.length > 100) return c.text('name is invalid', 400);
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200)
     return c.text('email is invalid', 400);
-  if (!CATEGORIES.has(category)) return c.text('category is invalid', 400);
+  if (!parsedCategory.success) return c.text('category is invalid', 400);
+  const category = parsedCategory.data;
   if (!subject || subject.length > 200)
     return c.text('subject is invalid', 400);
   if (!content || content.length > 5000) return c.text('body is invalid', 400);

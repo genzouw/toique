@@ -510,8 +510,8 @@ describe('forms engine', () => {
     });
 
     it.each([
-      ['completed', { status: 'completed' }],
-      ['abandoned', { status: 'abandoned' }],
+      ['completed', { status: 'completed' as const }],
+      ['abandoned', { status: 'abandoned' as const }],
       ['expires_at がちょうど現在時刻', { expiresAt: now }],
     ])('%s のセッションは最初のステップから始め直す', async (_, overrides) => {
       await insertSession(overrides);
@@ -602,7 +602,7 @@ describe('forms engine', () => {
       expect(active?.form.id).toBe(formId);
     });
 
-    it.each(['draft', 'archived'])(
+    it.each(['draft', 'archived'] as const)(
       'フォームが %s のセッションは返さない',
       async (status) => {
         await insertSession(formId, new Date(now.getTime() + 60_000));
