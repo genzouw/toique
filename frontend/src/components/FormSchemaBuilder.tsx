@@ -41,7 +41,11 @@ export default function FormSchemaBuilder({
 
   function addStep() {
     const endIdx = steps.findIndex((s) => s.type === 'end');
-    const newId = `ステップ${steps.length}`;
+    // ステップ名は保存用スキーマのキーになるため、使われていない番号を選ぶ
+    const usedIds = new Set(steps.map((s) => s.id));
+    let n = steps.length;
+    while (usedIds.has(`ステップ${n}`)) n++;
+    const newId = `ステップ${n}`;
     const newStep: StepDef = {
       id: newId,
       type: 'text',
