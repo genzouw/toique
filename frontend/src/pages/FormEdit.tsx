@@ -135,6 +135,8 @@ export default function FormEdit() {
     json: null,
   });
   const [error, setError] = useState<string | null>(null);
+  // 重複がある間、schemaObj は重複する前の内容のまま残るため、保存と JSON タブへの切り替えを止める
+  const [hasDuplicateStep, setHasDuplicateStep] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -174,7 +176,9 @@ export default function FormEdit() {
   }, [id, isNew]);
 
   // ビジュアルビルダーからの更新
-  function handleBuilderChange(newSchema: Record<string, unknown>) {
+  function handleBuilderChange(newSchema: Record<string, unknown> | null) {
+    setHasDuplicateStep(newSchema === null);
+    if (!newSchema) return;
     setSchemaObj(newSchema);
     setSchemaJson(JSON.stringify(newSchema, null, 2));
     setJsonError(null);
@@ -194,6 +198,7 @@ export default function FormEdit() {
 
   // タブ切替時にJSONからビジュアルへ同期
   function switchTab(newTab: TabId) {
+    if (hasDuplicateStep) return;
     if (newTab === 'visual' && tab === 'json') {
       try {
         const parsed = JSON.parse(schemaJson);
@@ -464,6 +469,11 @@ export default function FormEdit() {
               }
               onChange={handleBuilderChange}
             />
+            {hasDuplicateStep && (
+              <div className="text-xs text-red-600 mt-2">
+                ステップの重複を直すと、保存と JSON タブへの切り替えができます
+              </div>
+            )}
           </div>
           <div
             role="tabpanel"
@@ -491,7 +501,9 @@ export default function FormEdit() {
           <LoadingButton
             onClick={handleSave}
             loading={saving}
-            disabled={!name || !lineChannelId || Boolean(jsonError)}
+            disabled={
+              !name || !lineChannelId || hasDuplicateStep || Boolean(jsonError)
+            }
             // LoadingButton は loading 中もボタンを非活性化するため、
             // saving を最優先にして実際の非活性理由と説明を一致させる
             title={
@@ -501,9 +513,11 @@ export default function FormEdit() {
                   ? '表示名を入力してください'
                   : !lineChannelId
                     ? 'LINE チャネルを選択してください'
-                    : jsonError
-                      ? 'JSON の構文エラーを修正してください'
-                      : undefined
+                    : hasDuplicateStep
+                      ? 'ステップの重複を直してください'
+                      : jsonError
+                        ? 'JSON の構文エラーを修正してください'
+                        : undefined
             }
             className="px-4 py-2 bg-slate-900 text-white text-sm rounded-md flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Plus, Trash2, ChevronUp, ChevronDown } from 'lucide-react';
 import { ICON_SIZE } from '../lib/icon-size';
 
@@ -24,27 +24,32 @@ type FormSchema = {
  * ビジュアルフォームビルダー
  * ステップを上から順に定義し、最後は完了ステップで終わる
  * 内部でJSON schemaを組み立て、onChange で親に渡す
+ * 名前や field が重複している間は、質問や回答が失われる schema になるため null を渡す
  */
 export default function FormSchemaBuilder({
   schema,
   onChange,
 }: {
   schema: FormSchema;
-  onChange: (schema: FormSchema) => void;
+  onChange: (schema: FormSchema | null) => void;
 }) {
   const [steps, setSteps] = useState<StepDef[]>(() => parseSchema(schema));
+  const idPrefix = useId();
 
   function update(newSteps: StepDef[]) {
     setSteps(newSteps);
-    onChange(buildSchema(newSteps));
+    const hasDuplicate = newSteps.some((_, i) =>
+      findDuplicateError(newSteps, i),
+    );
+    onChange(hasDuplicate ? null : buildSchema(newSteps));
   }
 
   function addStep() {
     const endIdx = steps.findIndex((s) => s.type === 'end');
-    // ステップ名は保存用スキーマのキーになるため、使われていない番号を選ぶ
-    const usedIds = new Set(steps.map((s) => s.id));
+    // ステップ名は保存用スキーマのキー、field は回答のキーになるため、どちらにも使われていない番号を選ぶ
+    const usedNames = new Set(steps.flatMap((s) => [s.id, answerKey(s)]));
     let n = steps.length;
-    while (usedIds.has(`ステップ${n}`)) n++;
+    while (usedNames.has(`ステップ${n}`)) n++;
     const newId = `ステップ${n}`;
     const newStep: StepDef = {
       id: newId,
@@ -133,6 +138,9 @@ export default function FormSchemaBuilder({
     }));
   }
 
+  const duplicateErrors = steps.map((_, i) => findDuplicateError(steps, i));
+  const errorId = (idx: number) => `${idPrefix}-duplicate-${idx}`;
+
   return (
     <div className="space-y-3">
       {steps.map((step, idx) => (
@@ -189,7 +197,11 @@ export default function FormSchemaBuilder({
                 onChange={(e) => updateStep(idx, { id: e.target.value })}
                 placeholder="ステップ名"
                 aria-label={`ステップ ${idx + 1} の名前`}
-                className="flex-1 px-2 py-1 border border-slate-300 rounded text-sm font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1"
+                aria-invalid={Boolean(duplicateErrors[idx])}
+                aria-describedby={
+                  duplicateErrors[idx] ? errorId(idx) : undefined
+                }
+                className="flex-1 px-2 py-1 border border-slate-300 aria-invalid:border-red-400 rounded text-sm font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1"
               />
             ) : (
               <span className="flex-1 text-sm font-medium text-slate-700">
@@ -228,6 +240,16 @@ export default function FormSchemaBuilder({
               </>
             )}
           </div>
+
+          {duplicateErrors[idx] && (
+            <div
+              id={errorId(idx)}
+              role="alert"
+              className="mb-3 text-xs text-red-600"
+            >
+              {duplicateErrors[idx]}
+            </div>
+          )}
 
           {step.type === 'end' ? (
             <textarea
@@ -307,6 +329,32 @@ export default function FormSchemaBuilder({
       </button>
     </div>
   );
+}
+
+/** 回答を保存するときのキー */
+function answerKey(step: StepDef): string {
+  return step.field || step.id;
+}
+
+/** idx 番目の質問の名前か field がほかのステップと重複していれば、画面に出す文言を返す */
+function findDuplicateError(steps: StepDef[], idx: number): string | null {
+  const step = steps[idx];
+  if (!step || step.type === 'end') return null;
+  const others = steps.filter((_, i) => i !== idx);
+
+  const sameName = others.find((s) => s.id === step.id);
+  if (sameName) {
+    // 完了ステップの名前は画面に出ないため、何と重複したかを伝える
+    return sameName.type === 'end'
+      ? `「${step.id}」は完了メッセージが使っている名前です。別の名前にしてください。`
+      : 'ほかのステップと名前が重複しています。別の名前にしてください。';
+  }
+  if (
+    others.some((s) => s.type !== 'end' && answerKey(s) === answerKey(step))
+  ) {
+    return `回答の保存先「${answerKey(step)}」がほかのステップと重複しています。どちらかのステップ名を変えてください。`;
+  }
+  return null;
 }
 
 /** JSON schema → ビジュアルビルダーの内部表現に変換 */
@@ -389,7 +437,7 @@ function buildSchema(steps: StepDef[]): FormSchema {
       result[s.id] = {
         type: 'choice',
         prompt: s.prompt,
-        field: s.field || s.id,
+        field: answerKey(s),
         choices: s.choices.map((c) => ({
           label: c.label,
           value: c.value || c.label,
@@ -400,7 +448,7 @@ function buildSchema(steps: StepDef[]): FormSchema {
       result[s.id] = {
         type: 'text',
         prompt: s.prompt,
-        field: s.field || s.id,
+        field: answerKey(s),
         next: nextId ?? '',
       };
     }

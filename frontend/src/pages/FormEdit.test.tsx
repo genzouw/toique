@@ -49,6 +49,45 @@ describe('FormEdit', () => {
     expect(screen.queryByText('JSON の構文が不正です')).not.toBeInTheDocument();
   });
 
+  it('ステップ名が重複している間は、保存と JSON タブへの切り替えを止める', async () => {
+    vi.mocked(api.listChannels).mockResolvedValueOnce([
+      { id: 'ch-1', displayName: 'チャネル1' },
+    ] as Awaited<ReturnType<typeof api.listChannels>>);
+    render(
+      <MemoryRouter>
+        <FormEdit />
+      </MemoryRouter>,
+    );
+    await screen.findByText('新規フォーム');
+    fireEvent.change(screen.getByLabelText('表示名'), {
+      target: { value: '査定' },
+    });
+    const save = screen.getByRole('button', { name: '保存' });
+    const jsonTab = screen.getByRole('tab', { name: 'JSON' });
+    const stepName = screen.getByLabelText('ステップ 1 の名前');
+    expect(save).toBeEnabled();
+
+    fireEvent.change(stepName, { target: { value: 'ブランド' } });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute('title', 'ステップの重複を直してください');
+    fireEvent.click(jsonTab);
+    expect(jsonTab).toHaveAttribute('aria-selected', 'false');
+
+    fireEvent.change(stepName, { target: { value: 'ブランド区分' } });
+    expect(save).toBeEnabled();
+    fireEvent.click(jsonTab);
+    expect(jsonTab).toHaveAttribute('aria-selected', 'true');
+    const json = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'JSON schema editor',
+    });
+    expect(Object.keys(JSON.parse(json.value).steps)).toEqual([
+      'ブランド区分',
+      'ブランド',
+      'お名前',
+      '完了',
+    ]);
+  });
+
   it('shows specific error message when switching to visual tab with invalid JSON', async () => {
     render(
       <MemoryRouter>

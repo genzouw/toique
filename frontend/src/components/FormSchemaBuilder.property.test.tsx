@@ -29,7 +29,7 @@ type BuiltSchema = { steps: Record<string, unknown> };
 it('追加・削除・移動をどの順に行っても、画面の全ステップが保存用のスキーマに残る', async () => {
   await fc.assert(
     fc.property(fc.array(operation, { maxLength: 8 }), (operations) => {
-      const onChange = vi.fn<(s: BuiltSchema) => void>();
+      const onChange = vi.fn<(s: BuiltSchema | null) => void>();
       render(<FormSchemaBuilder schema={schema} onChange={onChange} />);
       try {
         for (const { kind, position } of operations) {
@@ -37,7 +37,10 @@ it('追加・削除・移動をどの順に行っても、画面の全ステッ�
           const button = buttons[position % Math.max(buttons.length, 1)];
           if (button) fireEvent.click(button);
         }
-        const built = onChange.mock.lastCall?.[0] ?? schema;
+        const { lastCall } = onChange.mock;
+        const built = lastCall ? lastCall[0] : schema;
+        // null は名前か field が重複していることを表す
+        if (!built) throw new Error('ステップが重複している');
         // 名前の入力欄は完了ステップには無いため、キー数は入力欄の数より 1 多い
         const shown = screen.queryAllByLabelText(/^ステップ \d+ の名前$/);
         expect(Object.keys(built.steps)).toHaveLength(shown.length + 1);
