@@ -196,9 +196,9 @@ export default function FormEdit() {
     }
   }
 
-  // タブ切替時にJSONからビジュアルへ同期
-  function switchTab(newTab: TabId) {
-    if (hasDuplicateStep) return;
+  // タブ切替時にJSONからビジュアルへ同期し、切り替えたかどうかを返す
+  function switchTab(newTab: TabId): boolean {
+    if (hasDuplicateStep) return false;
     if (newTab === 'visual' && tab === 'json') {
       try {
         const parsed = JSON.parse(schemaJson);
@@ -208,13 +208,14 @@ export default function FormEdit() {
         setJsonError(
           'JSON の構文が不正です。修正してからビジュアルモードに切り替えてください。',
         );
-        return;
+        return false;
       }
     }
     if (newTab === 'json' && tab === 'visual') {
       setSchemaJson(JSON.stringify(schemaObj, null, 2));
     }
     setTab(newTab);
+    return true;
   }
 
   function handleTabKeyDown(e: React.KeyboardEvent<HTMLButtonElement>) {
@@ -240,8 +241,7 @@ export default function FormEdit() {
     const nextTab = TAB_ORDER[nextIndex];
     if (!nextTab) return;
     e.preventDefault();
-    switchTab(nextTab);
-    tabRefs.current[nextTab]?.focus();
+    if (switchTab(nextTab)) tabRefs.current[nextTab]?.focus();
   }
 
   async function handleSave() {
@@ -439,6 +439,7 @@ export default function FormEdit() {
                 role="tab"
                 aria-selected={tab === 'json'}
                 aria-controls="panel-json"
+                aria-disabled={hasDuplicateStep}
                 id="tab-json"
                 tabIndex={tab === 'json' ? 0 : -1}
                 onClick={() => switchTab('json')}

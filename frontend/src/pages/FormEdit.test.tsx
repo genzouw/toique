@@ -72,9 +72,17 @@ describe('FormEdit', () => {
     expect(save).toHaveAttribute('title', 'ステップの重複を直してください');
     fireEvent.click(jsonTab);
     expect(jsonTab).toHaveAttribute('aria-selected', 'false');
+    expect(jsonTab).toHaveAttribute('aria-disabled', 'true');
+    const visualTab = screen.getByRole('tab', { name: 'ビジュアル' });
+    visualTab.focus();
+    for (const key of ['ArrowRight', 'ArrowLeft', 'End']) {
+      fireEvent.keyDown(visualTab, { key });
+      expect(visualTab).toHaveFocus();
+    }
 
     fireEvent.change(stepName, { target: { value: 'ブランド区分' } });
     expect(save).toBeEnabled();
+    expect(jsonTab).toHaveAttribute('aria-disabled', 'false');
     fireEvent.click(jsonTab);
     expect(jsonTab).toHaveAttribute('aria-selected', 'true');
     const json = screen.getByRole<HTMLTextAreaElement>('textbox', {
