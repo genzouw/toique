@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { encodePostbackData } from './messages.js';
 
 // Form schema definition used in forms.schema (JSONB)
 
@@ -55,8 +56,65 @@ export const FormSchemaDef = z
 
 export type FormSchema = z.infer<typeof FormSchemaDef>;
 
-// API から保存するスキーマの検証。startStep とすべての next の行き先が、steps 自身のキーにあることを確かめる。
-// 保存済みのスキーマを読む parseFormSchema には掛けない。行き先の欠けたフォームが既に保存されていても、
+// LINE Messaging API の上限。文字数は JavaScript の length (UTF-16 のコード単位) で数える。
+// https://developers.line.biz/en/reference/messaging-api/#text-message
+const LINE_TEXT_MAX = 5000;
+// https://developers.line.biz/en/reference/messaging-api/#postback-action
+const LINE_POSTBACK_DATA_MAX = 300;
+
+// 対にならないサロゲート。encodeURIComponent が URIError を投げるため、postback の data にする前に弾く
+const LONE_SURROGATE = /\p{Surrogate}/u;
+
+type AddLineIssue = (path: (string | number)[], message: string) => void;
+
+function checkChoiceLimits(
+  stepId: string,
+  choices: ChoiceStep['choices'],
+  add: AddLineIssue,
+): void {
+  if (choices.length === 0) add(['choices'], '選択肢を追加してください');
+  for (const [i, choice] of choices.entries()) {
+    if (choice.label.trim() === '') {
+      add(['choices', i, 'label'], '選択肢の文言を入力してください');
+    }
+    if (LONE_SURROGATE.test(stepId) || LONE_SURROGATE.test(choice.value)) {
+      add(
+        ['choices', i, 'value'],
+        'ステップ名か選択肢の値に、使えない文字が含まれています',
+      );
+      continue;
+    }
+    const { length } = encodePostbackData(stepId, choice.value);
+    if (length > LINE_POSTBACK_DATA_MAX) {
+      add(
+        ['choices', i, 'value'],
+        `ステップ名と選択肢の値が長すぎます (変換後 ${length} 文字 / 上限 ${LINE_POSTBACK_DATA_MAX} 文字)。どちらかを短くしてください`,
+      );
+    }
+  }
+}
+
+/** ステップから組み立てる LINE のメッセージが、空の文言や上限の超過にならないかを確かめる */
+function checkLineLimits(
+  stepId: string,
+  step: FormStep,
+  ctx: z.RefinementCtx,
+): void {
+  const add: AddLineIssue = (path, message) =>
+    ctx.addIssue({ code: 'custom', message, path: ['steps', stepId, ...path] });
+
+  const [key, text] =
+    step.type === 'end' ? ['thanks', step.thanks] : ['prompt', step.prompt];
+  if (text.trim() === '') add([key], '文言を入力してください');
+  if (text.length > LINE_TEXT_MAX) {
+    add([key], `${LINE_TEXT_MAX} 文字以内にしてください`);
+  }
+  if (step.type === 'choice') checkChoiceLimits(stepId, step.choices, add);
+}
+
+// API から保存するスキーマの検証。startStep とすべての next の行き先が、steps 自身のキーにあることと、
+// 各ステップのメッセージが LINE の上限に収まることを確かめる。
+// 保存済みのスキーマを読む parseFormSchema には掛けない。行き先の欠けたフォームや上限を超えたフォームが既に保存されていても、
 // CSV エクスポートは読めるままにし、エンジンはそのステップに来たセッションを中断して扱う。
 export const FormSchemaInput = FormSchemaDef.superRefine((data, ctx) => {
   // FormSchemaDef の refine は in で判定するため、'constructor' などの継承したプロパティ名を通してしまう。
@@ -89,6 +147,7 @@ export const FormSchemaInput = FormSchemaDef.superRefine((data, ctx) => {
         }
       }
     }
+    checkLineLimits(stepId, step, ctx);
   }
 });
 
