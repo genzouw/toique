@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { and, desc, eq } from 'drizzle-orm';
@@ -52,6 +53,20 @@ function validateSchema(schema: unknown): string | null {
       .join('; ');
   }
   return null;
+}
+
+/** 送られたスキーマが、テナントの保存済みスキーマと同じ内容かを調べる（キーの順序は問わない） */
+async function isStoredSchema(
+  tenantId: string,
+  formId: string,
+  schema: unknown,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ schema: forms.schema })
+    .from(forms)
+    .where(and(eq(forms.id, formId), eq(forms.tenantId, tenantId)))
+    .limit(1);
+  return !!row && isDeepStrictEqual(row.schema, schema);
 }
 
 app.get('/', async (c) => {
@@ -143,8 +158,13 @@ app.patch('/:id', idParam, jsonBody(formPatchBody), async (c) => {
     update.triggerKeyword = body.triggerKeyword;
   if (body.schema !== undefined) {
     const err = validateSchema(body.schema);
-    if (err) return c.text(err, 400);
-    update.schema = body.schema;
+    if (!err) {
+      update.schema = body.schema;
+    } else if (!(await isStoredSchema(tenant.id, id, body.schema))) {
+      return c.text(err, 400);
+    }
+    // 編集画面は状態だけを変えるときも schema を送る。検証を厳しくする前に保存したフォームを
+    // 公開停止できるように、保存済みと同じ内容なら拒否しない。検証を通らない値は書き込まない。
   }
 
   const [updated] = await db
