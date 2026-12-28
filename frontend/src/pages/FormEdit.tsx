@@ -200,8 +200,8 @@ export default function FormEdit() {
     }
   }
 
-  // タブ切替時にJSONからビジュアルへ同期
-  function switchTab(newTab: TabId) {
+  // タブ切替時にJSONからビジュアルへ同期し、切り替えたかどうかを返す
+  function switchTab(newTab: TabId): boolean {
     // JSON が編集されていなければ、検証に通らない入力途中のビジュアルの内容を残すため作り直さない
     if (
       newTab === 'visual' &&
@@ -215,14 +215,14 @@ export default function FormEdit() {
         setJsonError(
           'JSON の構文が不正です。修正してからビジュアルモードに切り替えてください。',
         );
-        return;
+        return false;
       }
       const validationError = validateSchema(parsed);
       if (validationError) {
         setJsonError(
           `スキーマ検証エラー: ${validationError}。修正してからビジュアルモードに切り替えてください。`,
         );
-        return;
+        return false;
       }
       setSchemaObj(parsed);
       setJsonError(null);
@@ -234,6 +234,7 @@ export default function FormEdit() {
       jsonOnTabOpen.current = json;
     }
     setTab(newTab);
+    return true;
   }
 
   function handleTabKeyDown(e: React.KeyboardEvent<HTMLButtonElement>) {
@@ -259,8 +260,7 @@ export default function FormEdit() {
     const nextTab = TAB_ORDER[nextIndex];
     if (!nextTab) return;
     e.preventDefault();
-    switchTab(nextTab);
-    tabRefs.current[nextTab]?.focus();
+    if (switchTab(nextTab)) tabRefs.current[nextTab]?.focus();
   }
 
   async function handleSave() {

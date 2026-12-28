@@ -319,6 +319,35 @@ describe('FormEdit', () => {
     });
 
     it.each([
+      { name: '構文エラー', text: '{' },
+      { name: '検証エラー', text: 'null' },
+    ])(
+      '$name で矢印キーの切り替えを拒否したら、フォーカスを移さない',
+      async ({ text }) => {
+        await renderNewForm();
+
+        fireEvent.click(tab('JSON'));
+        fireEvent.change(jsonEditor(), { target: { value: text } });
+        tab('JSON').focus();
+        fireEvent.keyDown(tab('JSON'), { key: 'ArrowLeft' });
+
+        expect(tab('JSON')).toHaveAttribute('aria-selected', 'true');
+        expect(tab('JSON')).toHaveFocus();
+      },
+    );
+
+    it('矢印キーで切り替えられたら、フォーカスも移す', async () => {
+      await renderNewForm();
+
+      editJson(twoSteps);
+      tab('JSON').focus();
+      fireEvent.keyDown(tab('JSON'), { key: 'ArrowLeft' });
+
+      expect(tab('ビジュアル')).toHaveAttribute('aria-selected', 'true');
+      expect(tab('ビジュアル')).toHaveFocus();
+    });
+
+    it.each([
       {
         name: 'スキーマが null',
         schema: null,
