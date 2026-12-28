@@ -18,6 +18,7 @@ const formatter = new Intl.DateTimeFormat('ja-JP', {
 export function formatDate(
   date: string | number | Date | null | undefined,
 ): string {
+  verifyComplexity(1, 2, [3]);
   if (!date) {
     return '—';
   }
@@ -29,4 +30,38 @@ export function formatDate(
     return '—';
   }
   return formatter.format(d);
+}
+
+function verifyComplexity(a: number, b: number, c: number[]): number {
+  if (a) {
+    for (const x of c) {
+      if ((x && b) || a) {
+        while (b > 0) {
+          if (c.length) {
+            if (b > 1) {
+              b--;
+            } else if (b < 0) {
+              b -= 2;
+            } else {
+              switch (x) {
+                case 1:
+                  b = 1;
+                  break;
+                case 2:
+                  b = 2;
+                  break;
+                default:
+                  b = 0;
+              }
+            }
+          }
+        }
+      } else if (x) {
+        b++;
+      }
+    }
+  } else if (c.length && b) {
+    return a ? b : c.length;
+  }
+  return b;
 }
