@@ -149,6 +149,26 @@ describe('検証を通らないスキーマが保存済みのフォームの PAT
     expect((await storedForm()).status).toBe('draft');
   });
 
+  it('保存内容が検証を通る下書きは、スキーマを添えずに公開できる', async () => {
+    const validSchema = {
+      ...invalidSchema,
+      steps: {
+        ...invalidSchema.steps,
+        note: { ...invalidSchema.steps.note, prompt: '内容を入力してください' },
+      },
+    };
+    await db
+      .update(forms)
+      .set({ status: 'draft', schema: validSchema })
+      .where(eq(forms.id, formId));
+    const res = await patch({ status: 'published' });
+    expect(res.status).toBe(200);
+    expect(await storedForm()).toEqual({
+      status: 'published',
+      schema: validSchema,
+    });
+  });
+
   it('公開中のフォームは、同じ内容のスキーマと公開中の指定を添えて更新できる', async () => {
     const res = await patch({
       name: 'renamed',
