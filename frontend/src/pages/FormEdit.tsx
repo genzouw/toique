@@ -153,6 +153,7 @@ export default function FormEdit() {
   const lineChannelHintId = useId();
   const statusInputId = useId();
   const triggerInputId = useId();
+  const jsonErrorId = useId();
 
   useEffect(() => {
     void (async () => {
@@ -509,6 +510,8 @@ export default function FormEdit() {
           >
             <textarea
               aria-label="JSON schema editor"
+              aria-invalid={Boolean(jsonError)}
+              aria-describedby={jsonError ? jsonErrorId : undefined}
               value={schemaJson}
               onChange={(e) => handleJsonChange(e.target.value)}
               rows={20}
@@ -517,9 +520,14 @@ export default function FormEdit() {
                 jsonError ? 'border-red-400' : 'border-slate-300'
               }`}
             />
-            {jsonError && (
-              <div className="text-xs text-red-600 mt-1">{jsonError}</div>
-            )}
+            {/* 中身と一緒に挿入すると読み上げられないことがあるため、要素は常に置く */}
+            <div
+              id={jsonErrorId}
+              role="alert"
+              className={jsonError ? 'text-xs text-red-600 mt-1' : ''}
+            >
+              {jsonError}
+            </div>
           </div>
         </div>
 

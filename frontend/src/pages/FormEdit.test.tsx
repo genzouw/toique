@@ -481,14 +481,16 @@ describe('FormEdit', () => {
         await renderNewForm();
 
         editJson(schema);
+        expect(jsonEditor()).toHaveAttribute('aria-invalid', 'false');
+        const alerts = screen.getAllByRole('alert');
         fireEvent.click(tab('ビジュアル'));
 
         expect(tab('JSON')).toHaveAttribute('aria-selected', 'true');
-        expect(
-          screen.getByText(
-            `スキーマ検証エラー: ${message}。修正してからビジュアルモードに切り替えてください。`,
-          ),
-        ).toBeInTheDocument();
+        const expected = `スキーマ検証エラー: ${message}。修正してからビジュアルモードに切り替えてください。`;
+        // 拒否理由は、切り替える前からある通知領域に入る
+        expect(alerts).toContain(screen.getByText(expected));
+        expect(jsonEditor()).toHaveAttribute('aria-invalid', 'true');
+        expect(jsonEditor()).toHaveAccessibleDescription(expected);
         expect(JSON.parse(jsonEditor().value)).toEqual(schema);
       },
     );
