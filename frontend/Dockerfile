@@ -17,8 +17,18 @@ COPY .prettierrc .
 # /app/src から ../../backend で参照する位置に置く。
 COPY backend/src/lib/plan-config.ts /backend/src/lib/
 
+# jsdom は Node を前提とし、Bun 内蔵の undici 代替実装では vitest の起動に失敗する。
+# oven/bun イメージの node は Bun への代替のため、dev と ci-check には本物の Node を入れる。
+# Node が動的リンクする libatomic は oven/bun イメージに無いため、あわせてコピーする。
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS node
+
 # ローカル開発用
 FROM base AS dev
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/lib/libatomic.so.1 /usr/lib/
+# Vite と Vitest は設定の一時ファイルやキャッシュを /app と node_modules に書くため、
+# この 2 つのディレクトリ自体は bun ユーザーの所有にする (配下は変えない)。
+RUN chown bun:bun /app /app/node_modules
 # oven/bun イメージに含まれる非 root 'bun' ユーザーで実行する (Trivy DS-0002 対応)。
 # CI 用の ci-check ステージは vitest 等のキャッシュ書き込みに root 権限が必要なため
 # 非 root 化しない。本番化された際は backend/Dockerfile 同様の production / USER bun
@@ -35,4 +45,6 @@ CMD ["bun", "run", "dev"]
 
 # CI: lint + format + build
 FROM base AS ci-check
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/lib/libatomic.so.1 /usr/lib/
 RUN bun run format:check && bun run lint && bun run test:coverage && bun run build
