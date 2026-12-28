@@ -474,6 +474,29 @@
         ".github/actions/**"
       ],
       "automerge": false
+    },
+    {
+      "description": [
+        "本番デプロイ (deploy.yml) で認証情報を受け取るコマンドが読み込む npm パッケージの更新は自動マージしない (#1334)。",
+        "drizzle-kit migrate は本番の DATABASE_URL を受け取り、drizzle-orm・postgres・esbuild を読み込む。",
+        "wrangler は Cloudflare のデプロイ用トークンを受け取り、esbuild・undici・ws を読み込む (この 3 つの版は frontend の overrides で決まる)。",
+        "これらのコマンドが読み込むパッケージを package.json に直接書いて版を指定するときは、ここにも足す。",
+        "上の automerge のルールより後に置き、そちらを上書きする。"
+      ],
+      "matchManagers": [
+        "npm",
+        "bun"
+      ],
+      "matchPackageNames": [
+        "drizzle-kit",
+        "drizzle-orm",
+        "esbuild",
+        "postgres",
+        "undici",
+        "wrangler",
+        "ws"
+      ],
+      "automerge": false
     }
   ],
   "customManagers": [
