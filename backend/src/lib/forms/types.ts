@@ -115,7 +115,7 @@ function checkLineLimits(
 // API から保存するスキーマの検証。startStep とすべての next の行き先が、steps 自身のキーにあることと、
 // 各ステップのメッセージが LINE の上限に収まることを確かめる。
 // 保存済みのスキーマを読む parseFormSchema には掛けない。行き先の欠けたフォームや上限を超えたフォームが既に保存されていても、
-// CSV エクスポートは読めるままにし、エンジンはそのステップに来たセッションを中断して扱う。
+// CSV エクスポートは読めるままにする。エンジンは、next の行き先が無いセッションは中断するが、上限は検査せずに返信を組み立てる。
 export const FormSchemaInput = FormSchemaDef.superRefine((data, ctx) => {
   // FormSchemaDef の refine は in で判定するため、'constructor' などの継承したプロパティ名を通してしまう。
   // in で落ちる値は FormSchemaDef の refine が報告済みなので、in を通る継承プロパティ名だけを足す
