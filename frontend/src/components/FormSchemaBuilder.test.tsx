@@ -22,17 +22,19 @@ type BuiltSchema = {
   steps: Record<string, Record<string, unknown>>;
 };
 
-function setup() {
+function setup(initial: BuiltSchema = schema) {
   const onChange =
-    vi.fn<(s: { startStep: string; steps: Record<string, unknown> }) => void>();
-  render(<FormSchemaBuilder schema={schema} onChange={onChange} />);
+    vi.fn<
+      (s: { startStep: string; steps: Record<string, unknown> } | null) => void
+    >();
+  render(<FormSchemaBuilder schema={initial} onChange={onChange} />);
   // buildSchema は各ステップをオブジェクトで組み立てるため、検証用に型を絞る
   const lastSchema = (): BuiltSchema => {
     const call = onChange.mock.calls.at(-1);
     if (!call) throw new Error('onChange が呼ばれていない');
     return call[0] as BuiltSchema;
   };
-  return { lastSchema };
+  return { lastSchema, onChange };
 }
 
 describe('FormSchemaBuilder', () => {
@@ -112,5 +114,83 @@ describe('FormSchemaBuilder', () => {
     expect(lastSchema().steps.b?.choices).toEqual([
       { label: '', value: '', next: 'done' },
     ]);
+  });
+
+  describe('ステップ名と field の重複', () => {
+    const rename = (n: number, value: string) =>
+      fireEvent.change(screen.getByLabelText(`ステップ ${n} の名前`), {
+        target: { value },
+      });
+    // b の field だけがステップ名と違う
+    const withField = (field: string): BuiltSchema => ({
+      ...schema,
+      steps: { ...schema.steps, b: { ...schema.steps.b, field } },
+    });
+
+    it('既存の名前に変えると、エラーを表示して null を渡す', () => {
+      const { onChange } = setup();
+
+      rename(1, 'b');
+
+      expect(onChange).toHaveBeenLastCalledWith(null);
+      expect(screen.getByLabelText('ステップ 1 の名前')).toHaveValue('b');
+      expect(
+        screen.getByLabelText('ステップ 1 の名前'),
+      ).toHaveAccessibleDescription(
+        'ほかのステップと名前が重複しています。別の名前にしてください。',
+      );
+    });
+
+    it('入力の途中で重複しても、続けて別の名前にすれば全ての質問が残る', () => {
+      const { lastSchema } = setup();
+
+      rename(1, 'b');
+      rename(1, 'b2');
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(lastSchema()).toEqual({
+        startStep: 'b2',
+        steps: {
+          b2: { type: 'text', prompt: 'Q1', field: 'b2', next: 'b' },
+          b: schema.steps.b,
+          done: schema.steps.done,
+        },
+      });
+    });
+
+    it('画面に出ない完了ステップの名前との重複もエラーにする', () => {
+      const { onChange } = setup();
+
+      rename(1, 'done');
+
+      expect(onChange).toHaveBeenLastCalledWith(null);
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        '「done」は完了メッセージが使っている名前です。',
+      );
+    });
+
+    it('名前が違っても、変えた名前が別のステップの field と重なればエラーにする', () => {
+      const { onChange } = setup(withField('氏名'));
+
+      rename(1, '氏名');
+
+      expect(onChange).toHaveBeenLastCalledWith(null);
+      expect(screen.getAllByRole('alert')[0]).toHaveTextContent(
+        '回答の保存先「氏名」がほかのステップと重複しています。',
+      );
+    });
+
+    it('追加したステップは、既存の field と重ならない番号になる', () => {
+      const { lastSchema } = setup(withField('ステップ3'));
+
+      fireEvent.click(
+        screen.getByRole('button', { name: '新しいステップを追加' }),
+      );
+
+      const built = lastSchema();
+      expect(Object.keys(built.steps)).toEqual(['a', 'b', 'ステップ4', 'done']);
+      expect(built.steps['ステップ4']?.field).toBe('ステップ4');
+      expect(built.steps.b?.field).toBe('ステップ3');
+    });
   });
 });

@@ -143,6 +143,8 @@ export default function FormEdit() {
     json: null,
   });
   const [error, setError] = useState<string | null>(null);
+  // 重複がある間、schemaObj は重複する前の内容のまま残るため、保存と JSON タブへの切り替えを止める
+  const [hasDuplicateStep, setHasDuplicateStep] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -151,6 +153,7 @@ export default function FormEdit() {
   const lineChannelHintId = useId();
   const statusInputId = useId();
   const triggerInputId = useId();
+  const jsonErrorId = useId();
 
   useEffect(() => {
     void (async () => {
@@ -182,7 +185,9 @@ export default function FormEdit() {
   }, [id, isNew]);
 
   // ビジュアルビルダーからの更新
-  function handleBuilderChange(newSchema: Record<string, unknown>) {
+  function handleBuilderChange(newSchema: Record<string, unknown> | null) {
+    setHasDuplicateStep(newSchema === null);
+    if (!newSchema) return;
     setSchemaObj(newSchema);
     setSchemaJson(JSON.stringify(newSchema, null, 2));
     setJsonError(null);
@@ -202,6 +207,7 @@ export default function FormEdit() {
 
   // タブ切替時にJSONからビジュアルへ同期し、切り替えたかどうかを返す
   function switchTab(newTab: TabId): boolean {
+    if (hasDuplicateStep) return false;
     // JSON が編集されていなければ、検証に通らない入力途中のビジュアルの内容を残すため作り直さない
     if (
       newTab === 'visual' &&
@@ -458,6 +464,7 @@ export default function FormEdit() {
                 role="tab"
                 aria-selected={tab === 'json'}
                 aria-controls="panel-json"
+                aria-disabled={hasDuplicateStep}
                 id="tab-json"
                 tabIndex={tab === 'json' ? 0 : -1}
                 onClick={() => switchTab('json')}
@@ -489,6 +496,11 @@ export default function FormEdit() {
               }
               onChange={handleBuilderChange}
             />
+            {hasDuplicateStep && (
+              <div className="text-xs text-red-600 mt-2">
+                ステップの重複を直すと、保存と JSON タブへの切り替えができます
+              </div>
+            )}
           </div>
           <div
             role="tabpanel"
@@ -498,6 +510,8 @@ export default function FormEdit() {
           >
             <textarea
               aria-label="JSON schema editor"
+              aria-invalid={Boolean(jsonError)}
+              aria-describedby={jsonError ? jsonErrorId : undefined}
               value={schemaJson}
               onChange={(e) => handleJsonChange(e.target.value)}
               rows={20}
@@ -506,9 +520,14 @@ export default function FormEdit() {
                 jsonError ? 'border-red-400' : 'border-slate-300'
               }`}
             />
-            {jsonError && (
-              <div className="text-xs text-red-600 mt-1">{jsonError}</div>
-            )}
+            {/* 中身と一緒に挿入すると読み上げられないことがあるため、要素は常に置く */}
+            <div
+              id={jsonErrorId}
+              role="alert"
+              className={jsonError ? 'text-xs text-red-600 mt-1' : ''}
+            >
+              {jsonError}
+            </div>
           </div>
         </div>
 
@@ -516,7 +535,9 @@ export default function FormEdit() {
           <LoadingButton
             onClick={handleSave}
             loading={saving}
-            disabled={!name || !lineChannelId || Boolean(jsonError)}
+            disabled={
+              !name || !lineChannelId || hasDuplicateStep || Boolean(jsonError)
+            }
             // LoadingButton は loading 中もボタンを非活性化するため、
             // saving を最優先にして実際の非活性理由と説明を一致させる
             title={
@@ -526,9 +547,11 @@ export default function FormEdit() {
                   ? '表示名を入力してください'
                   : !lineChannelId
                     ? 'LINE チャネルを選択してください'
-                    : jsonError
-                      ? 'JSON のエラーを修正してください'
-                      : undefined
+                    : hasDuplicateStep
+                      ? 'ステップの重複を直してください'
+                      : jsonError
+                        ? 'JSON のエラーを修正してください'
+                        : undefined
             }
             className="px-4 py-2 bg-slate-900 text-white text-sm rounded-md flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
