@@ -1,5 +1,5 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { describe, it, expect, vi } from 'vitest';
 import FormEdit from './FormEdit';
 import { api, ApiError } from '../lib/api';
@@ -47,6 +47,102 @@ describe('FormEdit', () => {
 
     // Verify error message disappears
     expect(screen.queryByText('JSON の構文が不正です')).not.toBeInTheDocument();
+  });
+
+  it('ステップ名が重複している間は、保存と JSON タブへの切り替えを止める', async () => {
+    vi.mocked(api.listChannels).mockResolvedValueOnce([
+      { id: 'ch-1', displayName: 'チャネル1' },
+    ] as Awaited<ReturnType<typeof api.listChannels>>);
+    render(
+      <MemoryRouter>
+        <FormEdit />
+      </MemoryRouter>,
+    );
+    await screen.findByText('新規フォーム');
+    fireEvent.change(screen.getByLabelText('表示名'), {
+      target: { value: '査定' },
+    });
+    const save = screen.getByRole('button', { name: '保存' });
+    const jsonTab = screen.getByRole('tab', { name: 'JSON' });
+    const stepName = screen.getByLabelText('ステップ 1 の名前');
+    expect(save).toBeEnabled();
+
+    fireEvent.change(stepName, { target: { value: 'ブランド' } });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute('title', 'ステップの重複を直してください');
+    fireEvent.click(jsonTab);
+    expect(jsonTab).toHaveAttribute('aria-selected', 'false');
+    expect(jsonTab).toHaveAttribute('aria-disabled', 'true');
+    const visualTab = screen.getByRole('tab', { name: 'ビジュアル' });
+    visualTab.focus();
+    for (const key of ['ArrowRight', 'ArrowLeft', 'End']) {
+      fireEvent.keyDown(visualTab, { key });
+      expect(visualTab).toHaveFocus();
+    }
+
+    fireEvent.change(stepName, { target: { value: 'ブランド区分' } });
+    expect(save).toBeEnabled();
+    expect(jsonTab).toHaveAttribute('aria-disabled', 'false');
+    fireEvent.click(jsonTab);
+    expect(jsonTab).toHaveAttribute('aria-selected', 'true');
+    const json = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'JSON schema editor',
+    });
+    expect(Object.keys(JSON.parse(json.value).steps)).toEqual([
+      'ブランド区分',
+      'ブランド',
+      'お名前',
+      '完了',
+    ]);
+  });
+
+  it('field が重複した既存フォームを JSON タブで直すと、ビジュアルタブに反映されて保存できる', async () => {
+    const schema = {
+      startStep: 'q1',
+      steps: {
+        q1: { type: 'text', prompt: '質問1', field: '同じ', next: 'q2' },
+        q2: { type: 'text', prompt: '質問2', field: '同じ', next: 'done' },
+        done: { type: 'end', thanks: '完了' },
+      },
+    };
+    vi.mocked(api.getForm).mockResolvedValueOnce({
+      id: 'form-1',
+      name: '査定',
+      lineChannelId: 'ch-1',
+      status: 'draft',
+      triggerKeyword: null,
+      schema,
+    } as unknown as Awaited<ReturnType<typeof api.getForm>>);
+    render(
+      <MemoryRouter initialEntries={['/forms/form-1']}>
+        <Routes>
+          <Route path="/forms/:id" element={<FormEdit />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByLabelText('ステップ 1 の名前');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+    const fixed = structuredClone(schema);
+    fixed.steps.q2.field = '別';
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'JSON schema editor' }),
+      { target: { value: JSON.stringify(fixed) } },
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'ビジュアル' }));
+    expect(
+      screen.queryByText(/がほかのステップと重複しています/),
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('ステップ 1 の質問文'), {
+      target: { value: '直した質問1' },
+    });
+    expect(screen.getByRole('button', { name: '保存' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+    const json = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'JSON schema editor',
+    });
+    expect(JSON.parse(json.value).steps.q2.field).toBe('別');
   });
 
   it('shows specific error message when switching to visual tab with invalid JSON', async () => {
@@ -385,14 +481,16 @@ describe('FormEdit', () => {
         await renderNewForm();
 
         editJson(schema);
+        expect(jsonEditor()).toHaveAttribute('aria-invalid', 'false');
+        const alerts = screen.getAllByRole('alert');
         fireEvent.click(tab('ビジュアル'));
 
         expect(tab('JSON')).toHaveAttribute('aria-selected', 'true');
-        expect(
-          screen.getByText(
-            `スキーマ検証エラー: ${message}。修正してからビジュアルモードに切り替えてください。`,
-          ),
-        ).toBeInTheDocument();
+        const expected = `スキーマ検証エラー: ${message}。修正してからビジュアルモードに切り替えてください。`;
+        // 拒否理由は、切り替える前からある通知領域に入る
+        expect(alerts).toContain(screen.getByText(expected));
+        expect(jsonEditor()).toHaveAttribute('aria-invalid', 'true');
+        expect(jsonEditor()).toHaveAccessibleDescription(expected);
         expect(JSON.parse(jsonEditor().value)).toEqual(schema);
       },
     );
