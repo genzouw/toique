@@ -55,6 +55,24 @@ function validateSchema(schema: unknown): string | null {
   return null;
 }
 
+// 保存済みの行と突き合わせて PATCH を拒否するなら、400 で返す文言を返す。
+// schema が検証を通らないか、schema を省いて公開へ変える PATCH にだけ使う。
+function rejectionFor(
+  row: { schema: unknown; status: string } | undefined,
+  body: z.infer<typeof formPatchBody>,
+  schemaError: string | null,
+): string | null {
+  const publishing = body.status === 'published' && row?.status !== 'published';
+  if (!schemaError) {
+    return row && publishing ? validateSchema(row.schema) : null;
+  }
+  // 編集画面は状態だけを変えるときも schema を送る。検証を厳しくする前に保存したフォームを
+  // 公開停止できるように、保存済みと同じ内容なら拒否しない。検証を通らない値は書き込まない。
+  // 公開への変更は、LINE が返信を拒否するフォームを利用者に届けないように例外にしない。
+  const unchanged = !!row && isDeepStrictEqual(row.schema, body.schema);
+  return publishing || !unchanged ? schemaError : null;
+}
+
 app.get('/', async (c) => {
   const tenant = c.get('tenant');
   // ⚡ Bolt: Select only scalar fields for list endpoints to avoid loading the large JSON 'schema' column, reducing db I/O and payload size.
@@ -158,20 +176,8 @@ app.patch('/:id', idParam, jsonBody(formPatchBody), async (c) => {
         .from(forms)
         .where(where)
         .for('update');
-      const publishing =
-        body.status === 'published' && row?.status !== 'published';
-
-      if (schemaError) {
-        // 編集画面は状態だけを変えるときも schema を送る。検証を厳しくする前に保存したフォームを
-        // 公開停止できるように、保存済みと同じ内容なら拒否しない。検証を通らない値は書き込まない。
-        // 公開への変更は、LINE が返信を拒否するフォームを利用者に届けないように例外にしない。
-        if (publishing || !row || !isDeepStrictEqual(row.schema, body.schema)) {
-          return c.text(schemaError, 400);
-        }
-      } else if (row && publishing) {
-        const storedError = validateSchema(row.schema);
-        if (storedError) return c.text(storedError, 400);
-      }
+      const rejection = rejectionFor(row, body, schemaError);
+      if (rejection) return c.text(rejection, 400);
     }
 
     const [updated] = await tx
