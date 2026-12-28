@@ -48,19 +48,18 @@ type TabId = 'visual' | 'json';
 
 const TAB_ORDER: TabId[] = ['visual', 'json'];
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /** JSON スキーマのバリデーション */
-function validateSchema(schema: Record<string, unknown>): string | null {
+function validateSchema(schema: unknown): string | null {
+  if (!isRecord(schema)) return 'スキーマはオブジェクトで指定してください';
   if (!schema.startStep || typeof schema.startStep !== 'string') {
     return 'startStep が必要です';
   }
-  if (
-    !schema.steps ||
-    typeof schema.steps !== 'object' ||
-    Array.isArray(schema.steps)
-  ) {
-    return 'steps オブジェクトが必要です';
-  }
-  const steps = schema.steps as Record<string, Record<string, unknown>>;
+  const { steps } = schema;
+  if (!isRecord(steps)) return 'steps オブジェクトが必要です';
   // in では 'constructor' などの継承したプロパティ名も存在するとみなすため、steps 自身のキーだけを見る
   const hasStep = (stepId: unknown) =>
     typeof stepId === 'string' && Object.hasOwn(steps, stepId);
@@ -70,6 +69,9 @@ function validateSchema(schema: Record<string, unknown>): string | null {
 
   let hasEnd = false;
   for (const [id, step] of Object.entries(steps)) {
+    if (!isRecord(step)) {
+      return `ステップ "${id}" はオブジェクトで指定してください`;
+    }
     if (!step.type) return `ステップ "${id}" に type がありません`;
     if (step.type === 'end') {
       hasEnd = true;
@@ -88,7 +90,10 @@ function validateSchema(schema: Record<string, unknown>): string | null {
       if (!Array.isArray(step.choices) || step.choices.length === 0) {
         return `ステップ "${id}" に choices が必要です`;
       }
-      for (const c of step.choices as Array<Record<string, string>>) {
+      for (const c of step.choices as unknown[]) {
+        if (!isRecord(c)) {
+          return `ステップ "${id}" の選択肢はオブジェクトで指定してください`;
+        }
         if (!c.label) return `ステップ "${id}" の選択肢に label が必要です`;
         if (!c.next || !hasStep(c.next)) {
           return `ステップ "${id}" の選択肢 "${c.label}" の next "${c.next}" が steps に存在しません`;
@@ -129,6 +134,9 @@ export default function FormEdit() {
     JSON.stringify(DEFAULT_SCHEMA, null, 2),
   );
   const [jsonError, setJsonError] = useState<string | null>(null);
+  // FormSchemaBuilder は初回の schema からだけ内部状態を作るため、JSON の編集を反映するときは key を変えて作り直す
+  const [builderKey, setBuilderKey] = useState(0);
+  const jsonOnTabOpen = useRef('');
   const [tab, setTab] = useState<TabId>('visual');
   const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({
     visual: null,
@@ -192,24 +200,41 @@ export default function FormEdit() {
     }
   }
 
-  // タブ切替時にJSONからビジュアルへ同期
-  function switchTab(newTab: TabId) {
-    if (newTab === 'visual' && tab === 'json') {
+  // タブ切替時にJSONからビジュアルへ同期し、切り替えたかどうかを返す
+  function switchTab(newTab: TabId): boolean {
+    // JSON が編集されていなければ、検証に通らない入力途中のビジュアルの内容を残すため作り直さない
+    if (
+      newTab === 'visual' &&
+      tab === 'json' &&
+      schemaJson !== jsonOnTabOpen.current
+    ) {
+      let parsed: Record<string, unknown>;
       try {
-        const parsed = JSON.parse(schemaJson);
-        setSchemaObj(parsed);
-        setJsonError(null);
+        parsed = JSON.parse(schemaJson);
       } catch {
         setJsonError(
           'JSON の構文が不正です。修正してからビジュアルモードに切り替えてください。',
         );
-        return;
+        return false;
       }
+      const validationError = validateSchema(parsed);
+      if (validationError) {
+        setJsonError(
+          `スキーマ検証エラー: ${validationError}。修正してからビジュアルモードに切り替えてください。`,
+        );
+        return false;
+      }
+      setSchemaObj(parsed);
+      setJsonError(null);
+      setBuilderKey((key) => key + 1);
     }
     if (newTab === 'json' && tab === 'visual') {
-      setSchemaJson(JSON.stringify(schemaObj, null, 2));
+      const json = JSON.stringify(schemaObj, null, 2);
+      setSchemaJson(json);
+      jsonOnTabOpen.current = json;
     }
     setTab(newTab);
+    return true;
   }
 
   function handleTabKeyDown(e: React.KeyboardEvent<HTMLButtonElement>) {
@@ -235,8 +260,7 @@ export default function FormEdit() {
     const nextTab = TAB_ORDER[nextIndex];
     if (!nextTab) return;
     e.preventDefault();
-    switchTab(nextTab);
-    tabRefs.current[nextTab]?.focus();
+    if (switchTab(nextTab)) tabRefs.current[nextTab]?.focus();
   }
 
   async function handleSave() {
@@ -456,6 +480,7 @@ export default function FormEdit() {
             hidden={tab !== 'visual'}
           >
             <FormSchemaBuilder
+              key={builderKey}
               schema={
                 schemaObj as {
                   startStep: string;
@@ -502,7 +527,7 @@ export default function FormEdit() {
                   : !lineChannelId
                     ? 'LINE チャネルを選択してください'
                     : jsonError
-                      ? 'JSON の構文エラーを修正してください'
+                      ? 'JSON のエラーを修正してください'
                       : undefined
             }
             className="px-4 py-2 bg-slate-900 text-white text-sm rounded-md flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"

@@ -229,4 +229,172 @@ describe('FormEdit', () => {
       }
     },
   );
+
+  describe('JSON タブからビジュアルタブへの切り替え', () => {
+    const tab = (name: string) => screen.getByRole('tab', { name });
+    const jsonEditor = () =>
+      screen.getByRole<HTMLTextAreaElement>('textbox', {
+        name: 'JSON schema editor',
+        hidden: true,
+      });
+    const prompt = (n: number) =>
+      screen.getByRole<HTMLInputElement>('textbox', {
+        name: `ステップ ${n} の質問文`,
+      });
+    const twoSteps = {
+      startStep: 'q1',
+      steps: {
+        q1: { type: 'text', prompt: 'JSON の質問1', field: 'q1', next: 'q2' },
+        q2: { type: 'text', prompt: 'JSON の質問2', field: 'q2', next: 'done' },
+        done: { type: 'end', thanks: 'JSON の完了文' },
+      },
+    };
+
+    async function renderNewForm() {
+      render(
+        <MemoryRouter>
+          <FormEdit />
+        </MemoryRouter>,
+      );
+      await screen.findByText('新規フォーム');
+    }
+
+    function editJson(schema: unknown) {
+      fireEvent.click(tab('JSON'));
+      fireEvent.change(jsonEditor(), {
+        target: { value: JSON.stringify(schema) },
+      });
+    }
+
+    it('JSON の編集がビジュアルに反映され、続けて編集しても残る', async () => {
+      await renderNewForm();
+
+      editJson(twoSteps);
+      fireEvent.click(tab('ビジュアル'));
+      expect(prompt(1).value).toBe('JSON の質問1');
+      expect(prompt(2).value).toBe('JSON の質問2');
+
+      fireEvent.change(prompt(1), { target: { value: '画面で直した質問1' } });
+      expect(JSON.parse(jsonEditor().value)).toEqual({
+        ...twoSteps,
+        steps: {
+          ...twoSteps.steps,
+          q1: { ...twoSteps.steps.q1, prompt: '画面で直した質問1' },
+        },
+      });
+    });
+
+    it('2 回目以降の JSON の編集も反映される', async () => {
+      await renderNewForm();
+
+      editJson(twoSteps);
+      fireEvent.click(tab('ビジュアル'));
+      editJson({
+        ...twoSteps,
+        steps: {
+          ...twoSteps.steps,
+          q1: { ...twoSteps.steps.q1, prompt: '2 回目の質問1' },
+        },
+      });
+      fireEvent.click(tab('ビジュアル'));
+
+      expect(prompt(1).value).toBe('2 回目の質問1');
+    });
+
+    it('JSON を編集しなければ、入力途中のビジュアルの内容を保つ', async () => {
+      await renderNewForm();
+      const stepName = () =>
+        screen.getByRole<HTMLInputElement>('textbox', {
+          name: 'ステップ 1 の名前',
+        });
+
+      // 名前が空のスキーマは検証に通らず、作り直すとステップがビルダーから消える
+      fireEvent.change(stepName(), { target: { value: '' } });
+      fireEvent.click(tab('JSON'));
+      fireEvent.click(tab('ビジュアル'));
+
+      expect(tab('ビジュアル')).toHaveAttribute('aria-selected', 'true');
+      expect(stepName().value).toBe('');
+      expect(prompt(1).value).toBe('ご希望のカテゴリを選んでください');
+    });
+
+    it.each([
+      { name: '構文エラー', text: '{' },
+      { name: '検証エラー', text: 'null' },
+    ])(
+      '$name で矢印キーの切り替えを拒否したら、フォーカスを移さない',
+      async ({ text }) => {
+        await renderNewForm();
+
+        fireEvent.click(tab('JSON'));
+        fireEvent.change(jsonEditor(), { target: { value: text } });
+        tab('JSON').focus();
+        fireEvent.keyDown(tab('JSON'), { key: 'ArrowLeft' });
+
+        expect(tab('JSON')).toHaveAttribute('aria-selected', 'true');
+        expect(tab('JSON')).toHaveFocus();
+      },
+    );
+
+    it('矢印キーで切り替えられたら、フォーカスも移す', async () => {
+      await renderNewForm();
+
+      editJson(twoSteps);
+      tab('JSON').focus();
+      fireEvent.keyDown(tab('JSON'), { key: 'ArrowLeft' });
+
+      expect(tab('ビジュアル')).toHaveAttribute('aria-selected', 'true');
+      expect(tab('ビジュアル')).toHaveFocus();
+    });
+
+    it.each([
+      {
+        name: 'スキーマが null',
+        schema: null,
+        message: 'スキーマはオブジェクトで指定してください',
+      },
+      {
+        name: 'ステップが null',
+        schema: { startStep: 'q1', steps: { q1: null } },
+        message: 'ステップ "q1" はオブジェクトで指定してください',
+      },
+      {
+        name: '選択肢が null',
+        schema: {
+          startStep: 'q1',
+          steps: {
+            q1: { type: 'choice', prompt: 'p', field: 'f', choices: [null] },
+          },
+        },
+        message: 'ステップ "q1" の選択肢はオブジェクトで指定してください',
+      },
+      {
+        name: 'next の参照先が無い',
+        schema: {
+          ...twoSteps,
+          steps: {
+            ...twoSteps.steps,
+            q1: { ...twoSteps.steps.q1, next: 'q9' },
+          },
+        },
+        message: 'ステップ "q1" の next "q9" が steps に存在しません',
+      },
+    ])(
+      '$name の JSON では切り替えず、理由を表示する',
+      async ({ schema, message }) => {
+        await renderNewForm();
+
+        editJson(schema);
+        fireEvent.click(tab('ビジュアル'));
+
+        expect(tab('JSON')).toHaveAttribute('aria-selected', 'true');
+        expect(
+          screen.getByText(
+            `スキーマ検証エラー: ${message}。修正してからビジュアルモードに切り替えてください。`,
+          ),
+        ).toBeInTheDocument();
+        expect(JSON.parse(jsonEditor().value)).toEqual(schema);
+      },
+    );
+  });
 });
