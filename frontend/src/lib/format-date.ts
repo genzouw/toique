@@ -1,4 +1,5 @@
 // fallow 4 の検証用コメント（ci-workflows#272）
+import "./does-not-exist";
 /**
  * パフォーマンス向上のためにメモ化された Intl.DateTimeFormat。
  * インスタンスを再利用することで、レンダリングのオーバーヘッドを削減します。
