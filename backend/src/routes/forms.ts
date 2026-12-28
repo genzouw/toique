@@ -55,20 +55,6 @@ function validateSchema(schema: unknown): string | null {
   return null;
 }
 
-/** 送られたスキーマが、テナントの保存済みスキーマと同じ内容かを調べる（キーの順序は問わない） */
-async function isStoredSchema(
-  tenantId: string,
-  formId: string,
-  schema: unknown,
-): Promise<boolean> {
-  const [row] = await db
-    .select({ schema: forms.schema })
-    .from(forms)
-    .where(and(eq(forms.id, formId), eq(forms.tenantId, tenantId)))
-    .limit(1);
-  return !!row && isDeepStrictEqual(row.schema, schema);
-}
-
 app.get('/', async (c) => {
   const tenant = c.get('tenant');
   // ⚡ Bolt: Select only scalar fields for list endpoints to avoid loading the large JSON 'schema' column, reducing db I/O and payload size.
@@ -156,25 +142,47 @@ app.patch('/:id', idParam, jsonBody(formPatchBody), async (c) => {
   if (body.status !== undefined) update.status = body.status;
   if (body.triggerKeyword !== undefined)
     update.triggerKeyword = body.triggerKeyword;
-  if (body.schema !== undefined) {
-    const err = validateSchema(body.schema);
-    if (!err) {
-      update.schema = body.schema;
-    } else if (!(await isStoredSchema(tenant.id, id, body.schema))) {
-      return c.text(err, 400);
+  const schemaError =
+    body.schema === undefined ? null : validateSchema(body.schema);
+  if (body.schema !== undefined && !schemaError) update.schema = body.schema;
+
+  // 現在の状態を読んで判定してから書き込むまでに、並行した更新で状態が変わらないように行をロックする
+  return db.transaction(async (tx) => {
+    const where = and(eq(forms.id, id), eq(forms.tenantId, tenant.id));
+    const publishesStored =
+      body.status === 'published' && body.schema === undefined;
+
+    if (schemaError || publishesStored) {
+      const [row] = await tx
+        .select({ schema: forms.schema, status: forms.status })
+        .from(forms)
+        .where(where)
+        .for('update');
+      const publishing =
+        body.status === 'published' && row?.status !== 'published';
+
+      if (schemaError) {
+        // 編集画面は状態だけを変えるときも schema を送る。検証を厳しくする前に保存したフォームを
+        // 公開停止できるように、保存済みと同じ内容なら拒否しない。検証を通らない値は書き込まない。
+        // 公開への変更は、LINE が返信を拒否するフォームを利用者に届けないように例外にしない。
+        if (publishing || !row || !isDeepStrictEqual(row.schema, body.schema)) {
+          return c.text(schemaError, 400);
+        }
+      } else if (row && publishing) {
+        const storedError = validateSchema(row.schema);
+        if (storedError) return c.text(storedError, 400);
+      }
     }
-    // 編集画面は状態だけを変えるときも schema を送る。検証を厳しくする前に保存したフォームを
-    // 公開停止できるように、保存済みと同じ内容なら拒否しない。検証を通らない値は書き込まない。
-  }
 
-  const [updated] = await db
-    .update(forms)
-    .set(update)
-    .where(and(eq(forms.id, id), eq(forms.tenantId, tenant.id)))
-    .returning(formColumns);
+    const [updated] = await tx
+      .update(forms)
+      .set(update)
+      .where(where)
+      .returning(formColumns);
 
-  if (!updated) return c.text('Not Found', 404);
-  return c.json(updated);
+    if (!updated) return c.text('Not Found', 404);
+    return c.json(updated);
+  });
 });
 
 app.delete('/:id', idParam, async (c) => {

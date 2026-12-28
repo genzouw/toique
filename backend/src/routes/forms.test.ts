@@ -48,6 +48,10 @@ function patch(body: unknown, asTenantId = tenantId) {
   });
 }
 
+async function setStatus(status: 'draft' | 'published' | 'archived') {
+  await db.update(forms).set({ status }).where(eq(forms.id, formId));
+}
+
 async function storedForm() {
   const [row] = await db
     .select({ status: forms.status, schema: forms.schema })
@@ -126,5 +130,35 @@ describe('検証を通らないスキーマが保存済みのフォームの PAT
     );
     expect(res.status).toBe(400);
     expect((await storedForm()).status).toBe('published');
+  });
+
+  it.each(['draft', 'archived'] as const)(
+    '%s から公開への変更は、同じ内容のスキーマを添えても 400 で弾く',
+    async (status) => {
+      await setStatus(status);
+      const res = await patch({ status: 'published', schema: invalidSchema });
+      expect(res.status).toBe(400);
+      expect((await storedForm()).status).toBe(status);
+    },
+  );
+
+  it('スキーマを添えなくても、公開への変更は 400 で弾く', async () => {
+    await setStatus('draft');
+    const res = await patch({ status: 'published' });
+    expect(res.status).toBe(400);
+    expect((await storedForm()).status).toBe('draft');
+  });
+
+  it('公開中のフォームは、同じ内容のスキーマと公開中の指定を添えて更新できる', async () => {
+    const res = await patch({
+      name: 'renamed',
+      status: 'published',
+      schema: invalidSchema,
+    });
+    expect(res.status).toBe(200);
+    expect(await storedForm()).toEqual({
+      status: 'published',
+      schema: invalidSchema,
+    });
   });
 });
