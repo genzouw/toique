@@ -1,3 +1,5 @@
+import { verifyA } from "./verify-a";
+import { verifyB } from "./verify-b";
 // fallow 4 の検証用コメント（ci-workflows#272）
 /**
  * パフォーマンス向上のためにメモ化された Intl.DateTimeFormat。
@@ -18,6 +20,8 @@ const formatter = new Intl.DateTimeFormat('ja-JP', {
 export function formatDate(
   date: string | number | Date | null | undefined,
 ): string {
+  verifyA([]);
+  verifyB([]);
   if (!date) {
     return '—';
   }
