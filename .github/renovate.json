@@ -9,9 +9,7 @@
   "semanticCommits": "enabled",
   "semanticCommitScope": "deps",
   "timezone": "Asia/Tokyo",
-  "schedule": [
-    "* 9-11 * * *"
-  ],
+  "schedule": ["* 9-11 * * *"],
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "pre-commit": {
@@ -37,21 +35,13 @@
       "infra/** は packageRules で Renovate の対象外にしている。"
     ],
     "enabled": true,
-    "schedule": [
-      "before 4am on monday"
-    ],
+    "schedule": ["before 4am on monday"],
     "automerge": false,
-    "addLabels": [
-      "dependencies"
-    ]
+    "addLabels": ["dependencies"]
   },
   "prConcurrentLimit": 10,
-  "labels": [
-    "dependencies"
-  ],
-  "reviewers": [
-    "genzouw"
-  ],
+  "labels": ["dependencies"],
+  "reviewers": ["genzouw"],
   "vulnerabilityAlerts": {
     "description": [
       "脆弱性修正は minimumReleaseAge と schedule の対象外にして即時 PR にする。",
@@ -59,9 +49,7 @@
     ],
     "minimumReleaseAge": null,
     "schedule": [],
-    "addLabels": [
-      "security"
-    ]
+    "addLabels": ["security"]
   },
   "packageRules": [
     {
@@ -70,20 +58,14 @@
         "config:recommended に含まれる :semanticPrefixFixDepsChoreOthers は本番依存を fix にするが、",
         "fix は release 生成ツールがリリース対象として扱うため、Dependabot 時代と同じ chore に固定する。"
       ],
-      "matchPackageNames": [
-        "*"
-      ],
+      "matchPackageNames": ["*"],
       "semanticCommitType": "chore"
     },
     {
       "description": "GitHub Actions の更新のプレフィックスとラベル (Dependabot の commit-message.prefix と同じ)",
-      "matchManagers": [
-        "github-actions"
-      ],
+      "matchManagers": ["github-actions"],
       "semanticCommitType": "ci",
-      "addLabels": [
-        "github-actions"
-      ]
+      "addLabels": ["github-actions"]
     },
     {
       "description": [
@@ -93,12 +75,8 @@
         "CodeQL の Analyze ジョブが落ちる (PR #868 / #870, 過去には #746-#748 / #796-#798)。",
         "削除した .github/dependabot.yml の groups.codeql-action と同じ範囲を維持する。"
       ],
-      "matchManagers": [
-        "github-actions"
-      ],
-      "matchPackageNames": [
-        "github/codeql-action"
-      ],
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["github/codeql-action"],
       "groupName": "codeql-action"
     },
     {
@@ -106,10 +84,7 @@
         "compose.yml のローカル開発用DBと、CIワークフローのテスト用DBで postgres のバージョンを揃える必要があるためまとめて更新する。",
         "groupName を明示しないと別々の PR に分かれ、片方だけマージするとローカル開発 DB と CI テスト DB のメジャーバージョンが分裂する (PR #919 / #920)。"
       ],
-      "matchManagers": [
-        "docker-compose",
-        "github-actions"
-      ],
+      "matchManagers": ["docker-compose", "github-actions"],
       "matchPackageNames": [
         "postgres",
         "public.ecr.aws/docker/library/postgres"
@@ -123,52 +98,27 @@
         "groupName を明示しないとワークフロー側だけが別 PR で上がり、Dockerfile との不一致で",
         "Verify bun version consistency が必ず失敗する (PR #988)。"
       ],
-      "matchManagers": [
-        "dockerfile",
-        "github-actions"
-      ],
-      "matchPackageNames": [
-        "bun",
-        "oven/bun",
-        "oven-sh/bun"
-      ],
+      "matchManagers": ["dockerfile", "github-actions"],
+      "matchPackageNames": ["bun", "oven/bun", "oven-sh/bun"],
       "groupName": "bun"
     },
     {
       "description": "Docker ベースイメージの更新には docker ラベルを付ける",
-      "matchManagers": [
-        "dockerfile",
-        "docker-compose"
-      ],
-      "addLabels": [
-        "docker"
-      ]
+      "matchManagers": ["dockerfile", "docker-compose"],
+      "addLabels": ["docker"]
     },
     {
       "description": "ディレクトリごとのラベル (Dependabot の labels と同じ)",
-      "matchFileNames": [
-        "backend/**"
-      ],
-      "addLabels": [
-        "backend"
-      ]
+      "matchFileNames": ["backend/**"],
+      "addLabels": ["backend"]
     },
     {
-      "matchFileNames": [
-        "frontend/**"
-      ],
-      "addLabels": [
-        "frontend"
-      ]
+      "matchFileNames": ["frontend/**"],
+      "addLabels": ["frontend"]
     },
     {
-      "matchFileNames": [
-        "package.json",
-        "bun.lock"
-      ],
-      "addLabels": [
-        "root"
-      ]
+      "matchFileNames": ["package.json", "bun.lock"],
+      "addLabels": ["root"]
     },
     {
       "description": [
@@ -180,17 +130,12 @@
         "脆弱性の検知は osv-scanner.yml (infra/osv-scanner.toml)・Trivy・Dependabot alerts で行い、",
         "修正と通常更新は必要なときに手動で上げる。"
       ],
-      "matchFileNames": [
-        "infra/**"
-      ],
+      "matchFileNames": ["infra/**"],
       "enabled": false
     },
     {
       "description": "backend/frontend の eslint 関連をまとめる",
-      "matchManagers": [
-        "npm",
-        "bun"
-      ],
+      "matchManagers": ["npm", "bun"],
       "matchPackageNames": [
         "eslint",
         "eslint-*",
@@ -202,10 +147,7 @@
     },
     {
       "description": "テスト関連をまとめる",
-      "matchManagers": [
-        "npm",
-        "bun"
-      ],
+      "matchManagers": ["npm", "bun"],
       "matchPackageNames": [
         "vitest",
         "@vitest/**",
@@ -217,90 +159,44 @@
     },
     {
       "description": "typescript と型定義・tsx をまとめる",
-      "matchManagers": [
-        "npm",
-        "bun"
-      ],
-      "matchPackageNames": [
-        "typescript",
-        "tsx",
-        "@types/**"
-      ],
+      "matchManagers": ["npm", "bun"],
+      "matchPackageNames": ["typescript", "tsx", "@types/**"],
       "groupName": "typescript"
     },
     {
       "description": "drizzle をまとめる",
-      "matchManagers": [
-        "npm",
-        "bun"
-      ],
-      "matchPackageNames": [
-        "drizzle-orm",
-        "drizzle-kit"
-      ],
+      "matchManagers": ["npm", "bun"],
+      "matchPackageNames": ["drizzle-orm", "drizzle-kit"],
       "groupName": "drizzle"
     },
     {
       "description": "hono をまとめる",
-      "matchManagers": [
-        "npm",
-        "bun"
-      ],
-      "matchPackageNames": [
-        "hono",
-        "@hono/**"
-      ],
+      "matchManagers": ["npm", "bun"],
+      "matchPackageNames": ["hono", "@hono/**"],
       "groupName": "hono"
     },
     {
       "description": "react 関連をまとめる",
-      "matchManagers": [
-        "npm",
-        "bun"
-      ],
-      "matchPackageNames": [
-        "react",
-        "react-dom",
-        "react-router"
-      ],
+      "matchManagers": ["npm", "bun"],
+      "matchPackageNames": ["react", "react-dom", "react-router"],
       "groupName": "react"
     },
     {
       "description": "tailwind 関連をまとめる",
-      "matchManagers": [
-        "npm",
-        "bun"
-      ],
-      "matchPackageNames": [
-        "tailwindcss",
-        "@tailwindcss/**",
-        "tw-animate-css"
-      ],
+      "matchManagers": ["npm", "bun"],
+      "matchPackageNames": ["tailwindcss", "@tailwindcss/**", "tw-animate-css"],
       "groupName": "tailwind"
     },
     {
       "description": "vite 関連をまとめる",
-      "matchManagers": [
-        "npm",
-        "bun"
-      ],
-      "matchPackageNames": [
-        "vite",
-        "@vitejs/**",
-        "vite-plugin-*"
-      ],
+      "matchManagers": ["npm", "bun"],
+      "matchPackageNames": ["vite", "@vitejs/**", "vite-plugin-*"],
       "groupName": "vite"
     },
     {
       "description": "size-limit 本体と @size-limit/file は peer が完全一致のためまとめる",
-      "matchManagers": [
-        "npm",
-        "bun"
-      ],
-      "matchPackageNames": [
-        "size-limit",
-        "@size-limit/**"
-      ],
+      "matchManagers": ["npm", "bun"],
+      "matchPackageNames": ["size-limit", "@size-limit/**"],
       "groupName": "size-limit"
     },
     {
@@ -310,16 +206,9 @@
         "TypeError クラッシュし CI が必ず失敗する (PR #573 / #607)。",
         "typescript-eslint が TS7 対応版を公開するまで major を止める。"
       ],
-      "matchManagers": [
-        "npm",
-        "bun"
-      ],
-      "matchPackageNames": [
-        "typescript"
-      ],
-      "matchUpdateTypes": [
-        "major"
-      ],
+      "matchManagers": ["npm", "bun"],
+      "matchPackageNames": ["typescript"],
+      "matchUpdateTypes": ["major"],
       "enabled": false
     },
     {
@@ -328,12 +217,8 @@
         "Dependabot では ignore で 23.x / 25.x / 27.x / 29.x を列挙していたが、",
         "Renovate の node versioning が奇数 major (非 LTS) を除外するため列挙は不要になる。"
       ],
-      "matchDatasources": [
-        "docker"
-      ],
-      "matchPackageNames": [
-        "node"
-      ],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["node"],
       "versioning": "node"
     },
     {
@@ -342,9 +227,7 @@
         "major は破壊的変更の検証が必須なため自動 PR の対象外にする。",
         "minor / patch / SHA 追従は引き続き自動 PR で受け取る。"
       ],
-      "matchManagers": [
-        "github-actions"
-      ],
+      "matchManagers": ["github-actions"],
       "matchPackageNames": [
         "cloudflare/wrangler-action",
         "docker/build-push-action",
@@ -353,9 +236,7 @@
         "google-github-actions/**",
         "oven-sh/setup-bun"
       ],
-      "matchUpdateTypes": [
-        "major"
-      ],
+      "matchUpdateTypes": ["major"],
       "enabled": false
     },
     {
@@ -364,25 +245,15 @@
         "削除した .github/workflows/dependabot-auto-merge.yml の条件",
         "(update-type != semver-major || dependency-type == direct:development) と同じ範囲。"
       ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pin"
-      ],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
       "automerge": true,
       "platformAutomerge": true,
       "automergeStrategy": "squash"
     },
     {
       "description": "開発用依存は major も自動マージする (Dependabot の direct:development 条件に相当)",
-      "matchManagers": [
-        "npm",
-        "bun"
-      ],
-      "matchDepTypes": [
-        "devDependencies"
-      ],
+      "matchManagers": ["npm", "bun"],
+      "matchDepTypes": ["devDependencies"],
       "automerge": true,
       "platformAutomerge": true,
       "automergeStrategy": "squash"
@@ -393,12 +264,8 @@
         "docs/security/leak-prevention.md にも版が固定されている。rev だけを上げるとフォールバック経路が版の不一致で実行を拒否し、",
         "エントロピースキャンが止まるため、Renovate の対象外にして手動で更新する。"
       ],
-      "matchManagers": [
-        "pre-commit"
-      ],
-      "matchPackageNames": [
-        "Yelp/detect-secrets"
-      ],
+      "matchManagers": ["pre-commit"],
+      "matchPackageNames": ["Yelp/detect-secrets"],
       "enabled": false
     },
     {
@@ -406,13 +273,8 @@
         "gitleaks のローカルフックの版は .pre-commit-config.yaml の rev と .husky/pre-commit の GITLEAKS_VERSION の 2 か所にある。",
         "別々の PR に分かれて片方だけマージされると、pre-commit framework の有無で別の版が走るため、1 本の PR にまとめる。"
       ],
-      "matchPackageNames": [
-        "gitleaks/gitleaks"
-      ],
-      "matchManagers": [
-        "pre-commit",
-        "custom.regex"
-      ],
+      "matchPackageNames": ["gitleaks/gitleaks"],
+      "matchManagers": ["pre-commit", "custom.regex"],
       "groupName": "gitleaks (local hooks)"
     },
     {
@@ -421,10 +283,7 @@
         ".husky/pre-commit のフォールバック経路 (GITLEAKS_VERSION) は CI では確かめない。",
         "上の automerge のルールより後に置き、そちらを上書きする。"
       ],
-      "matchManagers": [
-        "pre-commit",
-        "custom.regex"
-      ],
+      "matchManagers": ["pre-commit", "custom.regex"],
       "automerge": false
     },
     {
@@ -434,12 +293,8 @@
         "CI の DepTrust Check が成功したことを確かめてから手動でマージする。",
         "上のローカルの検知フックのルールにも custom.regex で一致するが、そちらの対象を絞っても外れないよう専用に置く。"
       ],
-      "matchManagers": [
-        "custom.regex"
-      ],
-      "matchPackageNames": [
-        "@clidey/deptrust"
-      ],
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["@clidey/deptrust"],
       "automerge": false
     },
     {
@@ -450,12 +305,8 @@
         "新しい版のルールが既存のマイグレーションに警告を出して migrations-lint が失敗したときの対処は、docs/migrations.md の 1d 節にある。",
         "上のローカルの検知フックのルールにも custom.regex で一致するが、そちらの対象を絞っても外れないよう専用に置く。"
       ],
-      "matchManagers": [
-        "custom.regex"
-      ],
-      "matchPackageNames": [
-        "squawk-cli"
-      ],
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["squawk-cli"],
       "automerge": false
     },
     {
@@ -465,9 +316,7 @@
         "上の automerge のルールより後に置き、そちらを上書きする。",
         "同じ依存の更新は 1 本の PR にまとまるため、checkout・harden-runner や bun のグループは、デプロイ以外のワークフロー分も手動マージになる。"
       ],
-      "matchManagers": [
-        "github-actions"
-      ],
+      "matchManagers": ["github-actions"],
       "matchFileNames": [
         ".github/workflows/deploy.yml",
         ".github/workflows/production-smoke.yml",
@@ -479,14 +328,11 @@
       "description": [
         "本番デプロイ (deploy.yml) で認証情報を受け取るコマンドが読み込む npm パッケージの更新は自動マージしない (#1334)。",
         "drizzle-kit migrate は本番の DATABASE_URL を受け取り、drizzle-orm・postgres・esbuild を読み込む。",
-        "wrangler は CLOUDFLARE_API_TOKEN を受け取り、esbuild・undici・ws を読み込む (この 3 つの版は frontend の overrides で決まる)。",
+        "wrangler は Cloudflare のデプロイ用トークンを受け取り、esbuild・undici・ws を読み込む (この 3 つの版は frontend の overrides で決まる)。",
         "これらのコマンドが読み込むパッケージを package.json に直接書いて版を指定するときは、ここにも足す。",
         "上の automerge のルールより後に置き、そちらを上書きする。"
       ],
-      "matchManagers": [
-        "npm",
-        "bun"
-      ],
+      "matchManagers": ["npm", "bun"],
       "matchPackageNames": [
         "drizzle-kit",
         "drizzle-orm",
@@ -506,9 +352,7 @@
         ".husky/pre-commit の GITLEAKS_VERSION (pre-commit framework が無い環境のフォールバック) を更新する。",
         ".pre-commit-config.yaml の gitleaks の rev と同じ版にそろえる必要があるため、下の packageRules の groupName で 1 本の PR にまとめる。"
       ],
-      "managerFilePatterns": [
-        "/^\\.husky/pre-commit$/"
-      ],
+      "managerFilePatterns": ["/^\\.husky/pre-commit$/"],
       "matchStrings": [
         "GITLEAKS_VERSION=\"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
       ],
@@ -523,9 +367,7 @@
         "この値は npm パッケージ @clidey/deptrust の版と、インストーラに --version で渡す deptrust 本体のリリースタグの両方に使う。",
         "npm パッケージと GitHub Releases のタグは同じ版番号で同時に公開されるため、npm を datasource にする。"
       ],
-      "managerFilePatterns": [
-        "/^\\.github/workflows/deptrust\\.yml$/"
-      ],
+      "managerFilePatterns": ["/^\\.github/workflows/deptrust\\.yml$/"],
       "matchStrings": [
         "DEPTRUST_VERSION: '(?<currentValue>\\d+\\.\\d+\\.\\d+)'"
       ],
