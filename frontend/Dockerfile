@@ -34,5 +34,10 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
 CMD ["bun", "run", "dev"]
 
 # CI: lint + format + build
+# jsdom は Node を前提とし、Bun 内蔵の undici 代替実装では vitest の起動に失敗する。
+# oven/bun イメージの node は Bun への代替のため、本物の Node を入れる。
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS node
+
 FROM base AS ci-check
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
 RUN bun run format:check && bun run lint && bun run test:coverage && bun run build
