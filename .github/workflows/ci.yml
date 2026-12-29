@@ -154,7 +154,7 @@ jobs:
         run: bun test scripts/evaluate-db-backup-health.test.mjs
       # pre-push のテストは、秘密の内容を本物の gitleaks が検出することを確かめる
       - name: Setup gitleaks
-        uses: genzouw/ci-workflows/.github/actions/setup-gitleaks@9701b43178783fa34e16434eeaf0ab7de421d4eb # v1.5.111
+        uses: genzouw/ci-workflows/.github/actions/setup-gitleaks@5b020416c06f96b9bc18b231cc7439a8182d479c # v1.6.3
       - name: Run .husky/pre-push regression test
         run: bun test scripts/lib/pre-push.test.mjs
 
