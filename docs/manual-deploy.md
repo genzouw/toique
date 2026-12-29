@@ -223,7 +223,7 @@ grep -oE 'connect-src [^;]*' frontend/public/_headers \
   cp -R ../functions functions)
 ```
 
-次に、トークンを設定してデプロイする。トークンは <https://dash.cloudflare.com/profile/api-tokens> で、Pages:Edit 権限を付けて発行する。
+次に、トークンを設定してデプロイする。トークンは `https://dash.cloudflare.com/profile/api-tokens` で、Pages:Edit 権限を付けて発行する。
 
 ```bash
 export CLOUDFLARE_API_TOKEN="..."
