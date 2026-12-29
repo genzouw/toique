@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { describe, it, expect, vi } from 'vitest';
 import FormEdit from './FormEdit';
@@ -621,7 +621,7 @@ describe('FormEdit', () => {
     ).toEqual([1, 2]);
   });
 
-  it('新規作成の直後は、再取得が終わる前でも続けて保存できる', async () => {
+  it('新規作成の直後は再取得せず、選んだチャネルと版を保って保存する', async () => {
     vi.mocked(api.updateForm).mockReset();
     vi.mocked(api.updateForm).mockResolvedValueOnce({
       ...savedForm,
@@ -629,10 +629,13 @@ describe('FormEdit', () => {
     });
     vi.mocked(api.listChannels).mockResolvedValue([
       { id: 'ch-1', displayName: 'チャネル1' },
+      { id: 'ch-2', displayName: 'チャネル2' },
     ] as Awaited<ReturnType<typeof api.listChannels>>);
-    vi.mocked(api.createForm).mockResolvedValueOnce(savedForm);
-    // 再取得を終わらせない
-    vi.mocked(api.getForm).mockReturnValueOnce(new Promise(() => {}));
+    vi.mocked(api.createForm).mockResolvedValueOnce({
+      ...savedForm,
+      lineChannelId: 'ch-2',
+    });
+    vi.mocked(api.getForm).mockClear();
     render(
       <MemoryRouter initialEntries={['/forms/new']}>
         <Routes>
@@ -644,10 +647,19 @@ describe('FormEdit', () => {
     fireEvent.change(screen.getByLabelText('表示名'), {
       target: { value: '査定' },
     });
+    fireEvent.change(screen.getByLabelText('LINE チャネル'), {
+      target: { value: 'ch-2' },
+    });
     const save = screen.getByRole('button', { name: '保存' });
+    vi.mocked(api.listChannels).mockClear();
 
     fireEvent.click(save);
     await screen.findByRole('button', { name: 'フォームを削除' });
+    // 作成後の画面の読み込みが反映されてから確かめる
+    await vi.waitFor(() => expect(api.listChannels).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.getByLabelText('LINE チャネル')).toHaveValue('ch-2');
+    expect(api.getForm).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(save).toBeEnabled());
     fireEvent.click(save);
 
