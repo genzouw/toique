@@ -454,8 +454,8 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }} # free-policy: allow Cloudflare Pages の Free プランの範囲で、課金 API ではない (TASK-54, 人間確認済み)
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          # wrangler v4 は Node 22+ 必須。bun 経由で起動しても、動くのは Bun ではなくランナーの Node なので、
-          # ランナーイメージの既定の Node が 22+ であることが前提 (#314)。
+          # wrangler は engines.node の下限未満の Node では起動しない。bun 経由で起動しても、動くのは Bun ではなくランナーの Node なので、
+          # ランナーイメージの既定の Node がその下限以上であることが前提 (起動拒否の事例: #314)。
           # 版は frontend/bun.lock の値で固定する (上の Resolve wrangler version ステップ)。
           wranglerVersion: ${{ steps.wrangler-version.outputs.version }}
           # wrangler pages deploy は実行ディレクトリの functions/ だけを Pages Functions として
