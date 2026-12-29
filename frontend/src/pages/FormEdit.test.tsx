@@ -576,4 +576,86 @@ describe('FormEdit', () => {
       },
     );
   });
+
+  const savedForm = {
+    id: 'form-1',
+    name: '査定',
+    lineChannelId: 'ch-1',
+    status: 'draft',
+    triggerKeyword: null,
+    schema: {
+      startStep: 'done',
+      steps: { done: { type: 'end', thanks: '完了' } },
+    },
+    version: 1,
+  } as unknown as Awaited<ReturnType<typeof api.getForm>>;
+
+  it('保存の応答の版を次の保存で送り、409 では API の文言を表示して入力を残す', async () => {
+    vi.mocked(api.updateForm).mockReset();
+    vi.mocked(api.updateForm)
+      .mockResolvedValueOnce({ ...savedForm, version: 2 })
+      .mockRejectedValueOnce(
+        new ApiError(409, JSON.stringify({ error: '別の画面で更新' })),
+      );
+    vi.mocked(api.getForm).mockResolvedValueOnce(savedForm);
+    render(
+      <MemoryRouter initialEntries={['/forms/form-1']}>
+        <Routes>
+          <Route path="/forms/:id" element={<FormEdit />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const save = await screen.findByRole('button', { name: '保存' });
+
+    fireEvent.click(save);
+    await vi.waitFor(() => expect(save).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('表示名'), {
+      target: { value: '査定 2' },
+    });
+    fireEvent.click(save);
+
+    expect(await screen.findByText('別の画面で更新')).toBeInTheDocument();
+    expect(screen.getByLabelText('表示名')).toHaveValue('査定 2');
+    expect(
+      vi.mocked(api.updateForm).mock.calls.map(([, input]) => input.version),
+    ).toEqual([1, 2]);
+  });
+
+  it('新規作成の直後は、再取得が終わる前でも続けて保存できる', async () => {
+    vi.mocked(api.updateForm).mockReset();
+    vi.mocked(api.updateForm).mockResolvedValueOnce({
+      ...savedForm,
+      version: 2,
+    });
+    vi.mocked(api.listChannels).mockResolvedValue([
+      { id: 'ch-1', displayName: 'チャネル1' },
+    ] as Awaited<ReturnType<typeof api.listChannels>>);
+    vi.mocked(api.createForm).mockResolvedValueOnce(savedForm);
+    // 再取得を終わらせない
+    vi.mocked(api.getForm).mockReturnValueOnce(new Promise(() => {}));
+    render(
+      <MemoryRouter initialEntries={['/forms/new']}>
+        <Routes>
+          <Route path="/forms/:id" element={<FormEdit />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByText('新規フォーム');
+    fireEvent.change(screen.getByLabelText('表示名'), {
+      target: { value: '査定' },
+    });
+    const save = screen.getByRole('button', { name: '保存' });
+
+    fireEvent.click(save);
+    await screen.findByRole('button', { name: 'フォームを削除' });
+    await vi.waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+
+    await vi.waitFor(() =>
+      expect(api.updateForm).toHaveBeenCalledWith(
+        'form-1',
+        expect.objectContaining({ version: 1 }),
+      ),
+    );
+  });
 });

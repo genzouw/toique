@@ -110,7 +110,12 @@ function validateSchema(schema: unknown): string | null {
 /** 保存に失敗したときに画面へ表示する文言 */
 function toSaveErrorMessage(e: unknown): string {
   // 403 はプランの作成上限。利用者が直せる失敗なので、API の文言をそのまま見せる
-  if (e instanceof ApiError && e.status === 403 && e.serverError) {
+  // 409 は別の画面による更新。読み込み直せば直せるので、同じく API の文言を見せる
+  if (
+    e instanceof ApiError &&
+    (e.status === 403 || e.status === 409) &&
+    e.serverError
+  ) {
     return e.serverError;
   }
   return (e as Error).message;
@@ -298,15 +303,21 @@ export default function FormEdit() {
           triggerKeyword: triggerKeyword.trim() || null,
           schema,
         });
+        // 編集画面に移っても再取得が終わるまで版が無いため、作成の応答を先に入れる
+        setForm(created);
         void navigate(`/forms/${created.id}`, { replace: true });
       } else {
-        await api.updateForm(id!, {
+        // 版が分からないまま送ると、比較されずに書き込まれる
+        if (!form) throw new Error('フォームを読み込み直してください');
+        const updated = await api.updateForm(id!, {
           name,
           status,
           triggerKeyword: triggerKeyword.trim() || null,
           schema,
+          version: form.version,
         });
-        setForm((prev) => (prev ? { ...prev, name, status } : prev));
+        // 次の保存で使う版を取り込む。取り込まないと 2 回目が 409 になる
+        setForm(updated);
       }
     } catch (e) {
       setError(toSaveErrorMessage(e));
