@@ -424,6 +424,8 @@ jobs:
         with:
           name: frontend-dist
           path: frontend/dist
+          # Re-run all jobs で前の試行の同名 artifact が残っていても、上げ直せるようにする。
+          overwrite: true
           if-no-files-found: error
           retention-days: 7
 
