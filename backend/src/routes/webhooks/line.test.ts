@@ -141,6 +141,24 @@ describe('Line Webhook Route', () => {
     );
   });
 
+  it('type が文字列でないイベントが失敗しても、後続を処理する', async () => {
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    handleLineEventMock.mockRejectedValueOnce(new Error('handler failed'));
+
+    const res = await postEvents([
+      // toString を持たないため、文字列への変換で TypeError になる値
+      { replyToken: 'token-1', type: { toString: null } as unknown as string },
+      { replyToken: 'token-2', type: 'message' },
+    ]);
+
+    expect(res.status).toBe(200);
+    expect(handleLineEventMock).toHaveBeenCalledTimes(2);
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[line-webhook] event handling failed',
+      { operation: 'line-webhook/unknown', err: expect.any(Error) },
+    );
+  });
+
   it('skips a redelivered event, logs it, and handles the rest', async () => {
     const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
 

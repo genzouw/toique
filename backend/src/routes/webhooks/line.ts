@@ -49,8 +49,10 @@ async function processEvents(
     try {
       await handleLineEvent(channel, event);
     } catch (err) {
+      // 境界の検証は type の型を保証しない。文字列以外は変換で例外になり、後続を処理できないことがある
+      const type = typeof event.type === 'string' ? event.type : 'unknown';
       logger.error('[line-webhook] event handling failed', {
-        operation: `line-webhook/${event.type}`,
+        operation: `line-webhook/${type}`,
         err,
       });
     }
