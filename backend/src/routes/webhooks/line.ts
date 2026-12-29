@@ -39,22 +39,20 @@ async function processEvents(
       event.deliveryContext?.isRedelivery === true &&
       event.type !== 'unsend'
     ) {
-      // このイベントの記録はこのログだけなので、1 行で出す。オブジェクトのまま渡すと複数行になり、
-      // Cloud Logging でメッセージ名と webhookEventId が別のエントリに分かれる。
-      logger.warn(
-        '[line-webhook] skipped redelivered event',
-        JSON.stringify({
-          channelId: channel.id,
-          webhookEventId: event.webhookEventId,
-          type: event.type,
-        }),
-      );
+      logger.warn('[line-webhook] skipped redelivered event', {
+        channelId: channel.id,
+        webhookEventId: event.webhookEventId,
+        type: event.type,
+      });
       continue;
     }
     try {
       await handleLineEvent(channel, event);
     } catch (err) {
-      logger.error('[line-webhook] event handling failed', err);
+      logger.error('[line-webhook] event handling failed', {
+        operation: `line-webhook/${event.type}`,
+        err,
+      });
     }
   }
 }

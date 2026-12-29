@@ -81,6 +81,35 @@ describe('applyErrorHandlers', () => {
       expect((context as { err: Error }).err.message).toBe('boom');
     });
 
+    it.each([
+      ['a handler', '/api/v1/forms/123', 'POST /api/v1/forms/:id'],
+      // ミドルウェアで失敗しても、その先のハンドラのパターンになる
+      ['a middleware', '/api/v1/guarded/123', 'POST /api/v1/guarded/:id'],
+      // better-auth のように 1 つのワイルドカードで受ける経路は、パスで区別する
+      ['a wildcard route', '/api/auth/sign-in', 'POST /api/auth/sign-in'],
+      [
+        'a wildcard route with a token in the path',
+        '/api/auth/reset-password/secret-path-token',
+        'POST /api/auth/reset-password/[REDACTED]',
+      ],
+    ])('names the operation of an error in %s', async (_, path, operation) => {
+      const fail = () => {
+        throw new Error('boom');
+      };
+      const forms = new Hono().post('/:id', fail);
+      const guarded = new Hono().post('/:id', (c) => c.text('ok'));
+      const app = new Hono();
+      app.route('/api/v1/forms', forms);
+      app.use('/api/v1/guarded/*', fail);
+      app.route('/api/v1/guarded', guarded);
+      app.on(['POST', 'GET'], '/api/auth/*', fail);
+      applyErrorHandlers(app);
+
+      await app.request(path, { method: 'POST' });
+
+      expect(errorSpy.mock.calls[0]?.[1]).toMatchObject({ operation });
+    });
+
     it('does not log a token placed in the path', async () => {
       const app = new Hono();
       app.get('/api/auth/reset-password/:token', () => {

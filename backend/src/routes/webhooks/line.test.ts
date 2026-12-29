@@ -60,6 +60,7 @@ describe('Line Webhook Route', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -128,15 +129,15 @@ describe('Line Webhook Route', () => {
     });
 
     const res = await postEvents([
-      { replyToken: 'token-1' },
-      { replyToken: 'token-2' },
+      { replyToken: 'token-1', type: 'message' },
+      { replyToken: 'token-2', type: 'message' },
     ]);
 
     expect(res.status).toBe(200);
     expect(handled).toEqual(['token-2']);
     expect(errorSpy).toHaveBeenCalledWith(
       '[line-webhook] event handling failed',
-      expect.any(Error),
+      { operation: 'line-webhook/message', err: expect.any(Error) },
     );
   });
 
@@ -159,8 +160,45 @@ describe('Line Webhook Route', () => {
     ).toEqual(['token-2']);
     expect(warnSpy).toHaveBeenCalledWith(
       '[line-webhook] skipped redelivered event',
-      '{"channelId":"test-channel","webhookEventId":"event-1","type":"message"}',
+      { channelId: 'test-channel', webhookEventId: 'event-1', type: 'message' },
     );
+  });
+
+  it('reports failed saves of different event types as separate groups on Cloud Run', async () => {
+    vi.stubEnv('K_SERVICE', 'toique-backend');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    handleLineEventMock.mockImplementation(async () => {
+      const err = new DrizzleQueryError(
+        'insert into "inbound_messages" ("text") values ($1)',
+        ['x'],
+        new postgres.PostgresError({ code: '08006' }),
+      );
+      // 本番では、クエリの失敗はライブラリのフレームしか持たない
+      err.stack = `Error: ${err.message}\n    at queryWithCache (/app/node_modules/drizzle-orm/pg-core/session.js:41:15)`;
+      throw err;
+    });
+
+    const res = await postEvents(
+      ['message', 'postback', 'unsend'].map((type) => ({
+        replyToken: 'token',
+        type,
+      })),
+    );
+
+    expect(res.status).toBe(200);
+    const entries = errorSpy.mock.calls.map(
+      ([line]) =>
+        JSON.parse(line as string) as {
+          stack_trace?: string;
+          context: { reportLocation: { functionName: string } };
+        },
+    );
+    expect(entries.map((e) => e.context.reportLocation.functionName)).toEqual([
+      'line-webhook/message 08006',
+      'line-webhook/postback 08006',
+      'line-webhook/unsend 08006',
+    ]);
+    expect(entries.every((e) => e.stack_trace === undefined)).toBe(true);
   });
 
   it('handles a redelivered unsend event', async () => {
