@@ -199,11 +199,13 @@ grep -oE 'connect-src [^;]*' frontend/public/_headers \
 
 ### 2. build
 
-`CLOUDFLARE_API_TOKEN` を設定していないシェルで実行する。
+`CLOUDFLARE_API_TOKEN` を設定していないシェルで実行する。`build` は型を検査しないため、先に `typecheck` を実行する。`typecheck` は backend のルート定義から API の型を生成するので、backend の依存も要る。
 
 ```bash
+(cd backend && bun install --frozen-lockfile)
 (cd frontend && \
   bun install --frozen-lockfile && \
+  bun run typecheck && \
   VITE_API_URL="https://${API_DOMAIN:?}" VITE_GA_TRACKING_ID="${VITE_GA_TRACKING_ID:-}" bun run build)
 ```
 

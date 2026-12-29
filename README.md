@@ -83,7 +83,8 @@ LINE公式アカウントを接続し、対話型フォームで問い合わせ�
 # DBコンテナを起動
 docker compose up -d db
 
-# 依存パッケージインストール
+# 依存パッケージインストール（backend だけを変更する場合も、コミット時に frontend の型検査が走る）
+(cd frontend && bun install)
 cd backend && bun install
 
 # DBマイグレーション適用
@@ -262,7 +263,7 @@ curl -s http://localhost:3000/api/v1/messages | jq
 
 | Workflow                     | 目的                                                                           |
 | ---------------------------- | ------------------------------------------------------------------------------ |
-| `ci.yml`                     | frontend / backend の lint / typecheck / format / test / build (Docker ベース) |
+| `ci.yml`                     | frontend / backend の lint / typecheck / format / test / build                 |
 | `deploy.yml`                 | Cloud Run / Cloudflare Pages へのデプロイ                                      |
 | `restore-test.yml`           | DB バックアップの月次復旧検証                                                  |
 | `db-backup-health-check.yml` | DB バックアップの失敗・起動漏れの日次検知。異常は Issue で通知                 |
@@ -313,7 +314,7 @@ curl -s http://localhost:3000/api/v1/messages | jq
 
 ### ローカル開発時の品質ゲート
 
-- **Husky** (`.husky/pre-commit`): lint-staged → 変更が backend / frontend に及ぶ場合は typecheck + test も実行。backend のテストは、`DATABASE_URL` が未設定なら `.env.example` の値で DB に接続し、接続できなければテストだけを飛ばす（CI で実行される）
+- **Husky** (`.husky/pre-commit`): lint-staged → 変更が backend / frontend に及ぶ場合は typecheck + test も実行。frontend の typecheck は、API の型を backend から生成するため、backend の変更でも実行する。backend のテストは、`DATABASE_URL` が未設定なら `.env.example` の値で DB に接続し、接続できなければテストだけを飛ばす（CI で実行される）
 - **lint-staged** (ルート `package.json`): backend / frontend それぞれ ESLint --fix + Prettier
 
 ### シークレット漏洩防止

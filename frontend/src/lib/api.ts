@@ -1,5 +1,7 @@
 import { API_BASE_URL } from './api-base-url';
 import { getAdminAuth } from './admin-auth';
+// typecheck が backend のルート定義から生成する型。型だけを読むので、build とテストには要らない。
+import type { FormListItem } from '../../../backend/rpc-types/rpc-types.js';
 
 /**
  * API が 2xx 以外を返したときの例外。message は従来どおり `API error: <status> <本文>` とし、
@@ -107,7 +109,7 @@ export type Form = {
   updatedAt: string;
 };
 
-export type FormListItem = Omit<Form, 'schema'>;
+export type { FormListItem };
 
 export type Submission = {
   id: string;
