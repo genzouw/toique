@@ -244,7 +244,7 @@ curl -s http://localhost:3000/api/v1/messages | jq
 
 ## 技術スタック
 
-- Backend: Hono 4 + Drizzle ORM + PostgreSQL 18 + (Phase 2: better-auth)
+- Backend: Hono 5 + Drizzle ORM + PostgreSQL 18 + (Phase 2: better-auth)
 - Frontend: (Phase 2 で追加) React 19 + Vite + Tailwind 4
 - 参考リポジトリ: [genzouw/ptasuku](https://github.com/genzouw/ptasuku)
 

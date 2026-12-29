@@ -24,7 +24,7 @@
     "@hono/zod-validator": "^0.9.1",
     "better-auth": "^1.7.5",
     "drizzle-orm": "^0.45.2",
-    "hono": "^4.13.8",
+    "hono": "^5.0.0",
     "nodemailer": "^10.0.10",
     "postgres": "^4.1.0",
     "resend": "^6.28.1",
