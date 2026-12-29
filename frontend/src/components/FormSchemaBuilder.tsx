@@ -25,6 +25,7 @@ type FormSchema = {
  * ステップを上から順に定義し、最後は完了ステップで終わる
  * 内部でJSON schemaを組み立て、onChange で親に渡す
  * 名前や field が重複している間は、質問や回答が失われる schema になるため null を渡す
+ * 分岐など、一列に並べると失われる内容を含む schema では、編集欄を出さず onChange も呼ばない
  */
 export default function FormSchemaBuilder({
   schema,
@@ -34,6 +35,8 @@ export default function FormSchemaBuilder({
   onChange: (schema: FormSchema | null) => void;
 }) {
   const [steps, setSteps] = useState<StepDef[]>(() => parseSchema(schema));
+  // 名前が空など、入力途中の schema で編集欄が閉じないよう、読み込んだときの schema だけで判定する
+  const [editable] = useState(() => keepsFlow(schema, steps));
   const idPrefix = useId();
 
   function update(newSteps: StepDef[]) {
@@ -140,6 +143,15 @@ export default function FormSchemaBuilder({
 
   const duplicateErrors = steps.map((_, i) => findDuplicateError(steps, i));
   const errorId = (idx: number) => `${idPrefix}-duplicate-${idx}`;
+
+  if (!editable) {
+    return (
+      <p className="border border-slate-200 rounded-lg p-4 bg-slate-50 text-sm text-slate-700">
+        このフォームには、ビジュアルタブで表せない分岐やステップがあります。編集すると失われるため、JSON
+        タブで編集してください。
+      </p>
+    );
+  }
 
   return (
     <div className="space-y-3">
@@ -422,6 +434,31 @@ function parseSchema(schema: FormSchema): StepDef[] {
   }
 
   return steps;
+}
+
+/** steps から組み立て直しても、schema の全てのステップと、それぞれの行き先が残るか */
+function keepsFlow(schema: FormSchema, steps: StepDef[]): boolean {
+  const rebuilt = buildSchema(steps).steps;
+  return Object.entries(schema.steps ?? {}).every(([id, step]) => {
+    if (!Object.hasOwn(rebuilt, id)) return false;
+    const before = nextIds(step);
+    const after = nextIds(rebuilt[id]);
+    return (
+      before.length === after.length &&
+      before.every((next, i) => next === after[i])
+    );
+  });
+}
+
+/** ステップの行き先。choice は選択肢の順に並べる */
+function nextIds(step: unknown): unknown[] {
+  const { type, next, choices } = step as {
+    type?: unknown;
+    next?: unknown;
+    choices?: { next?: unknown }[];
+  };
+  if (type === 'choice') return (choices ?? []).map((c) => c.next);
+  return type === 'end' ? [] : [next];
 }
 
 /** ビジュアルビルダーの内部表現 → JSON schema に変換 */
