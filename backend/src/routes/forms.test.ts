@@ -54,7 +54,11 @@ async function setStatus(status: 'draft' | 'published' | 'archived') {
 
 async function storedForm() {
   const [row] = await db
-    .select({ status: forms.status, schema: forms.schema })
+    .select({
+      name: forms.name,
+      status: forms.status,
+      schema: forms.schema,
+    })
     .from(forms)
     .where(eq(forms.id, formId));
   return row!;
@@ -100,6 +104,7 @@ describe('検証を通らないスキーマが保存済みのフォームの PAT
     const res = await patch({ status: 'archived', schema: invalidSchema });
     expect(res.status).toBe(200);
     expect(await storedForm()).toEqual({
+      name: 'f',
       status: 'archived',
       schema: invalidSchema,
     });
@@ -118,6 +123,7 @@ describe('検証を通らないスキーマが保存済みのフォームの PAT
     });
     expect(res.status).toBe(400);
     expect(await storedForm()).toEqual({
+      name: 'f',
       status: 'published',
       schema: invalidSchema,
     });
@@ -164,6 +170,7 @@ describe('検証を通らないスキーマが保存済みのフォームの PAT
     const res = await patch({ status: 'published' });
     expect(res.status).toBe(200);
     expect(await storedForm()).toEqual({
+      name: 'f',
       status: 'published',
       schema: validSchema,
     });
@@ -177,6 +184,7 @@ describe('検証を通らないスキーマが保存済みのフォームの PAT
     });
     expect(res.status).toBe(200);
     expect(await storedForm()).toEqual({
+      name: 'renamed',
       status: 'published',
       schema: invalidSchema,
     });
