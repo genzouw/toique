@@ -25,8 +25,8 @@
    - **Dependabot の方針:** 依存更新は `Renovate` に一本化し、Dependabot は次の 3 点に限ります。
      - Dependabot alerts は有効のままにします。アラートを表示するだけで PR は作らないため、`Renovate` と重なりません。`Renovate` の `vulnerabilityAlerts` も Dependabot alerts を入力にするため、無効にすると脆弱性修正 PR も作られなくなります。
      - Dependabot security updates は無効にします。`Renovate` の `vulnerabilityAlerts` と脆弱性修正 PR が重複するためです。
-     - `.github/dependabot.yml` は npm 4 ディレクトリを対象に `open-pull-requests-limit: 0` で置きます。バージョン更新 PR は作らず、Renovate と重複しません。この設定は security updates の PR 作成には効かないため、security updates は上記のとおりリポジトリ設定で無効にします。詳細は後述の「パッケージの定期スキャン (Dependabot)」を参照してください。
-   - **依存の冷却期間 (Bun):** `Renovate` の `minimumReleaseAge` が判定するのは、`Renovate` が更新を提案する直接依存の版だけです。推移的依存は、`bun.lock` を持つルート・`backend/`・`frontend/` の `bunfig.toml`（`install.minimumReleaseAge = 259200`、3 日）で Bun が版を解決するときに判定します。手元の `bun add`・`bun update` にも効きます。次の点に注意してください。
+     - `.github/dependabot.yml` は npm 5 ディレクトリを対象に `open-pull-requests-limit: 0` で置きます。バージョン更新 PR は作らず、Renovate と重複しません。この設定は security updates の PR 作成には効かないため、security updates は上記のとおりリポジトリ設定で無効にします。詳細は後述の「パッケージの定期スキャン (Dependabot)」を参照してください。
+   - **依存の冷却期間 (Bun):** `Renovate` の `minimumReleaseAge` が判定するのは、`Renovate` が更新を提案する直接依存の版だけです。推移的依存は、`bun.lock` を持つルート・`backend/`・`frontend/`・`frontend/deploy/` の `bunfig.toml`（`install.minimumReleaseAge = 259200`、3 日）で Bun が版を解決するときに判定します。手元の `bun add`・`bun update` にも効きます。次の点に注意してください。
      - 判定するのは新しく版を解決するときだけです。`bun.lock` に記録済みの版は、公開から 3 日未満でも `bun install --frozen-lockfile` で入ります。`bunx` で実行する CLI と、npm で管理する `infra/` は対象外です。
      - 範囲を満たす版が公開から 3 日未満のものしか無いと、解決は `blocked by minimum-release-age` で失敗します。脆弱性修正などで急ぐ場合は、該当ディレクトリの `bunfig.toml` の `[install]` に `minimumReleaseAgeExcludes = ["<パッケージ名>@<版>"]` を足し、その版だけを除外します。版を省くとそのパッケージの全版が除外されるため、必ず版を指定します。除外した版の公開から 3 日を過ぎたら、その行を削除します。
      - `Renovate` は lockfile の更新に失敗しても、`package.json` だけを変えた PR を作り、`renovate/artifacts` のチェックを赤にします。このチェックは必須ではないため、**赤の PR は承認しないでください**。承認すると自動マージされ、`bun.lock` と食い違った `package.json` が `main` に入り、`bun install --frozen-lockfile` を実行する CI とデプロイが失敗するおそれがあります。除外を足すか、冷却期間が過ぎてから PR の rebase/retry チェックボックスを押して再試行します。`Renovate` は定期実行だけでは失敗した artifact を再生成せず、依存の新しい版の公開や PR の競合などでブランチを更新する条件が成立したときにだけ再試行するため、チェックボックスを押さないと PR は赤のまま残ります。
@@ -67,7 +67,7 @@
 
 ### license-compliance.yml の判定方式と限界
 
-`license-compliance.yml` は `license-checker-rseidelsohn@4.4.2` の `--failOn` に GPL / AGPL の 10 識別子を列挙する**拒否リスト方式**です（Root / Backend / Frontend / Infra の 4 ワークスペースで同一の引数）。許可リスト方式ではないため、**列挙文字列に完全一致しない宣言はすべて通過します。**
+`license-compliance.yml` は `license-checker-rseidelsohn@4.4.2` の `--failOn` に GPL / AGPL の 10 識別子を列挙する**拒否リスト方式**です（Root / Backend / Frontend / Frontend deploy / Infra の 5 ディレクトリで同一の引数）。許可リスト方式ではないため、**列挙文字列に完全一致しない宣言はすべて通過します。**
 
 `license-checker-rseidelsohn@4.4.2` にダミーパッケージを与えて挙動を実測した結果は次のとおりです。
 
@@ -87,10 +87,10 @@
 
 **複合 SPDX 式（`AND` / `OR`）の判定・記録基準:** `OR` 式は、選択可能な識別子のいずれかが本リポジトリのライセンスポリシー（GPL / AGPL 非許容）に適合する場合は許可してよく（例: `(MIT OR GPL-3.0-only)` は MIT を選択したものとして扱う）、一律に禁止する必要はありません。`AND` 式は、列挙されたすべてのライセンスの義務を同時に負うため代替の選択肢が無く、拒否対象のライセンスが含まれる場合（例: `(MIT AND GPL-3.0-only)`）は無条件でブロック対象として扱います。`--failOn` の拒否リストはいずれの複合式も機械的には検知しないため、次項の目視確認で判定した結果（許可 / ブロックの別と対象パッケージ）を、依存追加時の PR 説明またはコミットメッセージに記録してください。第三者承認は求めませんが、判断の記録を必須とします。
 
-**依存を新規追加・更新する際の運用:** CI の合否だけに依存せず、CI（`license-compliance.yml`）と同じ Root / Backend / Frontend / Infra の 4 ワークスペースそれぞれで次のコマンドを実行し、`UNKNOWN` / `UNLICENSED` / 見慣れない識別子・複合式が増えていないかを目視で確認してください。ルートで 1 回実行するだけでは、Backend / Frontend / Infra 配下にのみ追加した依存関係が確認対象から漏れます。
+**依存を新規追加・更新する際の運用:** CI の合否だけに依存せず、CI（`license-compliance.yml`）と同じ Root / Backend / Frontend / Frontend deploy / Infra の 5 ディレクトリそれぞれで次のコマンドを実行し、`UNKNOWN` / `UNLICENSED` / 見慣れない識別子・複合式が増えていないかを目視で確認してください。ルートで 1 回実行するだけでは、Backend / Frontend / Frontend deploy / Infra 配下にのみ追加した依存関係が確認対象から漏れます。
 
 ```bash
-for d in . backend frontend; do (cd "$d" && bun x license-checker-rseidelsohn@4.4.2 --summary); done
+for d in . backend frontend frontend/deploy; do (cd "$d" && bun x license-checker-rseidelsohn@4.4.2 --summary); done
 (cd infra && npx license-checker-rseidelsohn@4.4.2 --summary)
 ```
 
@@ -243,7 +243,7 @@ _現時点で無効化・縮退している監査ワークフローはありま�
 
 依存パッケージを通じた脆弱性リスクやサプライチェーン攻撃によるシークレット漏洩・環境変数の流出を防ぐため、`.github/dependabot.yml` を利用してパッケージの定期監査を導入しています。
 
-- ルート、`frontend`、`backend`、`infra` ディレクトリの `npm` パッケージを `.github/dependabot.yml` の対象にしています。`schedule.interval: weekly` はバージョン更新の確認頻度を指定する設定で、脆弱性検知の周期ではありません。`open-pull-requests-limit: 0` のため、バージョン更新 PR は作成されません。
+- ルート、`frontend`、`frontend/deploy`、`backend`、`infra` ディレクトリの `npm` パッケージを `.github/dependabot.yml` の対象にしています。`schedule.interval: weekly` はバージョン更新の確認頻度を指定する設定で、脆弱性検知の周期ではありません。`open-pull-requests-limit: 0` のため、バージョン更新 PR は作成されません。
 - Dependabot alerts はリポジトリ設定（Settings > Advanced Security）で別途有効化が必要です。`dependabot.yml` を置いても有効にはなりません。既存の週次スキャナー（CodeQL・OSV-Scanner など）とは別の機能です。
 - GitHub Actions の `uses:` はコミット SHA で固定しており、Dependabot alerts の対象外です。更新確認は `.github/renovate.json` の `helpers:pinGitHubActionDigests` による Renovate の digest 更新で行います。
 - Renovate が既にバージョン更新のプルリクエストを自動作成しているため、更新 PR が重複しないよう Dependabot は上記のとおり PR 作成数を 0 にしています。Dependabot の対象は npm 依存関係に限ります。

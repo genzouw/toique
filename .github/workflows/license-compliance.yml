@@ -67,6 +67,14 @@ jobs:
         working-directory: frontend
         run: bun x license-checker-rseidelsohn@4.4.2 --failOn "GPL-1.0-only;GPL-1.0-or-later;GPL-2.0-only;GPL-2.0-or-later;GPL-3.0-only;GPL-3.0-or-later;AGPL-1.0-only;AGPL-1.0-or-later;AGPL-3.0-only;AGPL-3.0-or-later" --summary
 
+      - name: Install dependencies (Frontend deploy)
+        working-directory: frontend/deploy
+        run: bun install --frozen-lockfile
+
+      - name: Check Licenses (Frontend deploy)
+        working-directory: frontend/deploy
+        run: bun x license-checker-rseidelsohn@4.4.2 --failOn "GPL-1.0-only;GPL-1.0-or-later;GPL-2.0-only;GPL-2.0-or-later;GPL-3.0-only;GPL-3.0-or-later;AGPL-1.0-only;AGPL-1.0-or-later;AGPL-3.0-only;AGPL-3.0-or-later" --summary
+
       - name: Install dependencies (Infra)
         working-directory: infra
         run: npm ci
