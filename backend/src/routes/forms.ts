@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { and, desc, eq } from 'drizzle-orm';
@@ -52,6 +53,24 @@ function validateSchema(schema: unknown): string | null {
       .join('; ');
   }
   return null;
+}
+
+// 保存済みの行と突き合わせて PATCH を拒否するなら、400 で返す文言を返す。
+// schema が検証を通らないか、schema を省いて公開へ変える PATCH にだけ使う。
+function rejectionFor(
+  row: { schema: unknown; status: string } | undefined,
+  body: z.infer<typeof formPatchBody>,
+  schemaError: string | null,
+): string | null {
+  const publishing = body.status === 'published' && row?.status !== 'published';
+  if (!schemaError) {
+    return row && publishing ? validateSchema(row.schema) : null;
+  }
+  // 編集画面は状態だけを変えるときも schema を送る。検証を厳しくする前に保存したフォームを
+  // 公開停止できるように、保存済みと同じ内容なら拒否しない。検証を通らない値は書き込まない。
+  // 公開への変更は、LINE が返信を拒否するフォームを利用者に届けないように例外にしない。
+  const unchanged = !!row && isDeepStrictEqual(row.schema, body.schema);
+  return publishing || !unchanged ? schemaError : null;
 }
 
 app.get('/', async (c) => {
@@ -141,20 +160,35 @@ app.patch('/:id', idParam, jsonBody(formPatchBody), async (c) => {
   if (body.status !== undefined) update.status = body.status;
   if (body.triggerKeyword !== undefined)
     update.triggerKeyword = body.triggerKeyword;
-  if (body.schema !== undefined) {
-    const err = validateSchema(body.schema);
-    if (err) return c.text(err, 400);
-    update.schema = body.schema;
-  }
+  const schemaError =
+    body.schema === undefined ? null : validateSchema(body.schema);
+  if (body.schema !== undefined && !schemaError) update.schema = body.schema;
 
-  const [updated] = await db
-    .update(forms)
-    .set(update)
-    .where(and(eq(forms.id, id), eq(forms.tenantId, tenant.id)))
-    .returning(formColumns);
+  // 現在の状態を読んで判定してから書き込むまでに、並行した更新で状態が変わらないように行をロックする
+  return db.transaction(async (tx) => {
+    const where = and(eq(forms.id, id), eq(forms.tenantId, tenant.id));
+    const publishesStored =
+      body.status === 'published' && body.schema === undefined;
 
-  if (!updated) return c.text('Not Found', 404);
-  return c.json(updated);
+    if (schemaError || publishesStored) {
+      const [row] = await tx
+        .select({ schema: forms.schema, status: forms.status })
+        .from(forms)
+        .where(where)
+        .for('update');
+      const rejection = rejectionFor(row, body, schemaError);
+      if (rejection) return c.text(rejection, 400);
+    }
+
+    const [updated] = await tx
+      .update(forms)
+      .set(update)
+      .where(where)
+      .returning(formColumns);
+
+    if (!updated) return c.text('Not Found', 404);
+    return c.json(updated);
+  });
 });
 
 app.delete('/:id', idParam, async (c) => {
