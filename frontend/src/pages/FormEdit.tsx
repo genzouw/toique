@@ -121,14 +121,14 @@ function toSaveErrorMessage(e: unknown): string {
   return (e as Error).message;
 }
 
-export default function FormEdit() {
+export default function FormEditRoute() {
   const { id } = useParams();
   // 別のフォームへ移動したら作り直す。同じ画面を使い回すと、前のフォームの内容や版、
   // 遅れて届いた応答が移動先に混ざり、そのまま保存される
-  return <FormEditor key={id} />;
+  return <FormEdit key={id} />;
 }
 
-function FormEditor() {
+function FormEdit() {
   const { id } = useParams();
   const isNew = !id || id === 'new';
   const navigate = useNavigate();
