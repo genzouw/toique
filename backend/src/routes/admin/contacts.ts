@@ -9,23 +9,31 @@ const app = new Hono();
 
 const statusBody = z.enum(CONTACT_STATUSES);
 
-// GET /:id と PATCH /:id のレスポンスに載せる列をそろえる。
-const contactColumns = {
-  id: contacts.id,
-  userId: contacts.userId,
-  tenantId: contacts.tenantId,
-  name: contacts.name,
-  email: contacts.email,
-  category: contacts.category,
-  subject: contacts.subject,
-  body: contacts.body,
-  url: contacts.url,
-  status: contacts.status,
-  userAgent: contacts.userAgent,
-  ipAddress: contacts.ipAddress,
-  createdAt: contacts.createdAt,
-  updatedAt: contacts.updatedAt,
-};
+// 画面は PATCH /:id のレスポンスで GET /:id の表示を置き換えるため、両方がこの結果を返す。
+function selectContact(executor: Pick<typeof db, 'select'>, id: string) {
+  return executor
+    .select({
+      id: contacts.id,
+      userId: contacts.userId,
+      tenantId: contacts.tenantId,
+      tenantName: tenants.name,
+      name: contacts.name,
+      email: contacts.email,
+      category: contacts.category,
+      subject: contacts.subject,
+      body: contacts.body,
+      url: contacts.url,
+      status: contacts.status,
+      userAgent: contacts.userAgent,
+      ipAddress: contacts.ipAddress,
+      createdAt: contacts.createdAt,
+      updatedAt: contacts.updatedAt,
+    })
+    .from(contacts)
+    .leftJoin(tenants, eq(tenants.id, contacts.tenantId))
+    .where(eq(contacts.id, id))
+    .limit(1);
+}
 
 /**
  * GET /api/v1/admin/contacts
@@ -57,12 +65,7 @@ app.get('/', async (c) => {
  */
 app.get('/:id', idParam, async (c) => {
   const id = c.req.param('id');
-  const [row] = await db
-    .select({ ...contactColumns, tenantName: tenants.name })
-    .from(contacts)
-    .leftJoin(tenants, eq(tenants.id, contacts.tenantId))
-    .where(eq(contacts.id, id))
-    .limit(1);
+  const [row] = await selectContact(db, id);
   if (!row) return c.text('Not Found', 404);
   return c.json(row);
 });
@@ -83,11 +86,13 @@ app.patch('/:id', idParam, async (c) => {
   if (!parsed.success) return c.text('status is invalid', 400);
   const status = parsed.data;
 
-  const [updated] = await db
-    .update(contacts)
-    .set({ status, updatedAt: new Date() })
-    .where(eq(contacts.id, id))
-    .returning(contactColumns);
+  const [updated] = await db.transaction(async (tx) => {
+    await tx
+      .update(contacts)
+      .set({ status, updatedAt: new Date() })
+      .where(eq(contacts.id, id));
+    return selectContact(tx, id);
+  });
   if (!updated) return c.text('Not Found', 404);
   return c.json(updated);
 });
