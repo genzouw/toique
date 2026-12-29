@@ -240,7 +240,7 @@ describe('ルートのレスポンスに含まれる列', () => {
     expect(again.status).toBe(409);
   });
 
-  it('POST /contact は ok と id を返し、PATCH /admin/contacts/:id は全項目を返す', async () => {
+  it('POST /contact は ok と id を返す', async () => {
     const res = await send('POST', '/contact', {
       name: 'n',
       email: 'n@example.com',
@@ -250,33 +250,69 @@ describe('ルートのレスポンスに含まれる列', () => {
     });
     expect(res.status).toBe(200);
     const created = (await res.json()) as { ok: boolean; id: string };
-    expect(created).toEqual({ ok: true, id: expect.any(String) });
-
     try {
-      const patched = await send('PATCH', `/admin/contacts/${created.id}`, {
-        status: 'done',
-      });
-      expect(patched.status).toBe(200);
-      expect(await keysOf(patched)).toEqual(
-        [
-          'id',
-          'userId',
-          'tenantId',
-          'name',
-          'email',
-          'category',
-          'subject',
-          'body',
-          'url',
-          'status',
-          'userAgent',
-          'ipAddress',
-          'createdAt',
-          'updatedAt',
-        ].sort(),
-      );
+      expect(created).toEqual({ ok: true, id: expect.any(String) });
     } finally {
       await db.delete(contacts).where(eq(contacts.id, created.id));
     }
+  });
+
+  it.each([
+    { label: 'テナントに紐づく', linked: true, tenantName: 'Columns Test' },
+    { label: 'テナントに紐づかない', linked: false, tenantName: null },
+  ])(
+    'PATCH /admin/contacts/:id は GET と同じ項目を返す（$label 問い合わせ）',
+    async ({ linked, tenantName }) => {
+      const [contact] = await db
+        .insert(contacts)
+        .values({
+          tenantId: linked ? tenantId : null,
+          name: 'n',
+          email: 'n@example.com',
+          category: 'other',
+          subject: 's',
+          body: 'b',
+        })
+        .returning({ id: contacts.id });
+      const path = `/admin/contacts/${contact!.id}`;
+
+      try {
+        const patched = await send('PATCH', path, { status: 'done' });
+        expect(patched.status).toBe(200);
+        const body = (await patched.json()) as Record<string, unknown>;
+        expect(body).toMatchObject({ status: 'done', tenantName });
+        expect(Object.keys(body).sort()).toEqual(
+          [
+            'id',
+            'userId',
+            'tenantId',
+            'tenantName',
+            'name',
+            'email',
+            'category',
+            'subject',
+            'body',
+            'url',
+            'status',
+            'userAgent',
+            'ipAddress',
+            'createdAt',
+            'updatedAt',
+          ].sort(),
+        );
+
+        const fetched = await buildApp().request(path);
+        expect(await fetched.json()).toEqual(body);
+      } finally {
+        await db.delete(contacts).where(eq(contacts.id, contact!.id));
+      }
+    },
+  );
+
+  it('PATCH /admin/contacts/:id は存在しない問い合わせを 404 にする', async () => {
+    const res = await send('PATCH', `/admin/contacts/${randomUUID()}`, {
+      status: 'done',
+    });
+    expect(res.status).toBe(404);
   });
 });
