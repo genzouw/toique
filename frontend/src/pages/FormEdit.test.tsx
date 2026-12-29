@@ -12,6 +12,7 @@ vi.mock('../lib/api', async (importOriginal) => ({
     listChannels: vi.fn().mockResolvedValue([]),
     getForm: vi.fn(),
     createForm: vi.fn().mockResolvedValue({ id: 'form-1' }),
+    updateForm: vi.fn(),
   },
 }));
 
@@ -143,6 +144,56 @@ describe('FormEdit', () => {
       name: 'JSON schema editor',
     });
     expect(JSON.parse(json.value).steps.q2.field).toBe('別');
+  });
+
+  it('分岐のあるフォームは、表示名だけを変えて保存しても分岐が残る', async () => {
+    const schema = {
+      startStep: 'a',
+      steps: {
+        a: {
+          type: 'choice',
+          prompt: '質問1',
+          field: 'a',
+          choices: [
+            { label: 'x', value: 'x', next: 'b' },
+            { label: 'y', value: 'y', next: 'c' },
+          ],
+        },
+        b: { type: 'text', prompt: '質問2', field: 'b', next: 'done' },
+        c: { type: 'text', prompt: '質問3', field: 'c', next: 'done' },
+        done: { type: 'end', thanks: '完了' },
+      },
+    };
+    vi.mocked(api.getForm).mockResolvedValueOnce({
+      id: 'form-1',
+      name: '査定',
+      lineChannelId: 'ch-1',
+      status: 'draft',
+      triggerKeyword: null,
+      schema,
+    } as unknown as Awaited<ReturnType<typeof api.getForm>>);
+    render(
+      <MemoryRouter initialEntries={['/forms/form-1']}>
+        <Routes>
+          <Route path="/forms/:id" element={<FormEdit />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByText(/JSON タブで編集してください/),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('表示名'), {
+      target: { value: '査定 2' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await vi.waitFor(() =>
+      expect(api.updateForm).toHaveBeenCalledWith(
+        'form-1',
+        expect.objectContaining({ name: '査定 2', schema }),
+      ),
+    );
   });
 
   it('shows specific error message when switching to visual tab with invalid JSON', async () => {
@@ -395,6 +446,36 @@ describe('FormEdit', () => {
       fireEvent.click(tab('ビジュアル'));
 
       expect(prompt(1).value).toBe('2 回目の質問1');
+    });
+
+    it('JSON で分岐を足すと案内に変わり、分岐を無くすと編集欄に戻る', async () => {
+      await renderNewForm();
+      const branched = {
+        ...twoSteps,
+        steps: {
+          ...twoSteps.steps,
+          q1: {
+            type: 'choice',
+            prompt: 'JSON の質問1',
+            field: 'q1',
+            choices: [
+              { label: 'x', value: 'x', next: 'q2' },
+              { label: 'y', value: 'y', next: 'done' },
+            ],
+          },
+        },
+      };
+
+      editJson(branched);
+      fireEvent.click(tab('ビジュアル'));
+      expect(
+        screen.getByText(/JSON タブで編集してください/),
+      ).toBeInTheDocument();
+      expect(JSON.parse(jsonEditor().value)).toEqual(branched);
+
+      editJson(twoSteps);
+      fireEvent.click(tab('ビジュアル'));
+      expect(prompt(1).value).toBe('JSON の質問1');
     });
 
     it('JSON を編集しなければ、入力途中のビジュアルの内容を保つ', async () => {
