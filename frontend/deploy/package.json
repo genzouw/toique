@@ -1,0 +1,14 @@
+{
+  "name": "toique-frontend-deploy",
+  "private": true,
+  "description": "本番デプロイ (.github/workflows/deploy.yml) で使う wrangler だけを入れる",
+  "devDependencies": {
+    "wrangler": "^4.92.0"
+  },
+  "overrides": {
+    "esbuild": "^0.28.1",
+    "sharp": "^0.35.4",
+    "undici": "^8.9.0",
+    "ws": "^8.20.1"
+  }
+}

@@ -2,6 +2,7 @@ node_modules
 backend/node_modules
 backend/dist
 frontend/node_modules
+frontend/deploy/node_modules
 frontend/dist
 .git
 .env
