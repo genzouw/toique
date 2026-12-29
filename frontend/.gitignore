@@ -9,5 +9,8 @@ test-results/
 # wrangler pages dev のキャッシュ
 .wrangler/
 
+# デプロイ時に functions/ から複製する (.github/workflows/deploy.yml)
+deploy/functions/
+
 # Lighthouse CI の出力
 .lighthouseci/
