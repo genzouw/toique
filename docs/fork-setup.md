@@ -277,3 +277,5 @@ npm ci
 6. smoke-test ジョブが本番の `/health`・CORS preflight・CSP の `connect-src`・特商法表記のプレースホルダ残り・CSP 違反レポートの受信口（`/api/csp-report` への `text/plain` の `POST` に `415`）を検査（失敗しても本番は元に戻らない）。同じ検査は `production-smoke.yml` が 3 時間おきにも実行する
 
 CI 経由が使えない場合は `docs/manual-deploy.md` のローカル手動デプロイ手順を参照。
+
+本番のエラーをメールで受け取る設定は、[`docs/error-notification.md`](error-notification.md) を参照。
