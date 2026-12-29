@@ -100,7 +100,7 @@ jobs:
 
       # 特商法表記の事業者情報が未設定のままビルドすると、placeholder がそのまま本番に公開される。
       # ビルドは成功してしまうため、ビルド前に fail fast する。
-      # 値を使うのは deploy-frontend のビルドだが、そこで止めると Backend だけが新しい版になり、
+      # 値を使うのは build-frontend のビルドだが、そこで止めると Backend だけが新しい版になり、
       # Frontend が古い版のまま止まる (#1097)。そのため Backend のデプロイより前のここで検査する。
       - name: Validate required Tokushoho variables
         env:
