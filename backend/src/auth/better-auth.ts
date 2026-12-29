@@ -132,7 +132,11 @@ export const auth = betterAuth({
     after: createAuthMiddleware(async (ctx) => {
       const { returned } = ctx.context;
       if (isAPIError(returned) && returned.status === 'INTERNAL_SERVER_ERROR') {
-        logger.error('[auth] INTERNAL_SERVER_ERROR', returned);
+        logger.error('[auth] INTERNAL_SERVER_ERROR', {
+          // ctx.path はエンドポイントの定義のパスで、ID やトークンの値は入らない
+          operation: `auth ${ctx.path}`,
+          err: returned,
+        });
       }
     }),
   },

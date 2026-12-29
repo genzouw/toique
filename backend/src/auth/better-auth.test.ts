@@ -101,6 +101,7 @@ describe('better-auth のログ出力', () => {
 
     expect(res.status).toBe(500);
     expect(output()).toContain('[auth] INTERNAL_SERVER_ERROR');
+    expect(output()).toContain("operation: 'auth /get-session'");
     expect(output()).not.toContain(TOKEN);
   });
 
