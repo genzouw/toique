@@ -17,6 +17,10 @@
     // Lighthouse CI は lighthouse.yml から CLI として呼ぶ (コード内の import が無い)
     "@lhci/cli"
   ],
+  "ignoreUnresolved": [
+    // backend の build:rpc-types が生成する型。knip.yml では生成しない
+    "../../../backend/rpc-types/rpc-types.js"
+  ],
   "rules": {
     "files": "error",
     "dependencies": "error",

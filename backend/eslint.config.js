@@ -20,7 +20,8 @@ const implicitSelect = [
 ];
 
 export default tseslint.config(
-  { ignores: ['dist/'] },
+  // rpc-types/ は build:rpc-types が生成する型宣言。
+  { ignores: ['dist/', 'rpc-types/'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

@@ -14,6 +14,7 @@
     "format:check": "prettier --check 'src/**/*.ts'",
     "format": "prettier --write 'src/**/*.ts'",
     "typecheck": "tsc --noEmit",
+    "build:rpc-types": "tsc -p tsconfig.rpc-types.json",
     "knip": "knip",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate"

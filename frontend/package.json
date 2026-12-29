@@ -4,11 +4,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
-    "build": "tsc -b && vite build",
+    "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint .",
     "format:check": "prettier --check 'src/**/*.{ts,tsx}'",
     "format": "prettier --write 'src/**/*.{ts,tsx}'",
+    "pretypecheck": "bun run --cwd ../backend build:rpc-types",
     "typecheck": "tsc -b --noEmit",
     "knip": "knip",
     "size": "size-limit",

@@ -1,0 +1,11 @@
+// frontend が参照する型宣言（src/rpc-types.ts）だけを rpc-types/ に出力する。
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "outDir": "rpc-types"
+  },
+  // auth.ts は c.get('tenant') の型（ContextVariableMap の拡張）を宣言している。
+  "include": ["src/rpc-types.ts", "src/middleware/auth.ts"]
+}

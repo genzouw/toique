@@ -43,8 +43,6 @@ const formColumns = {
   updatedAt: forms.updatedAt,
 };
 
-const app = new Hono();
-
 function validateSchema(schema: unknown): string | null {
   const result = FormSchemaInput.safeParse(schema);
   if (!result.success) {
@@ -73,131 +71,136 @@ function rejectionFor(
   return publishing || !unchanged ? schemaError : null;
 }
 
-app.get('/', async (c) => {
-  const tenant = c.get('tenant');
-  // ⚡ Bolt: Select only scalar fields for list endpoints to avoid loading the large JSON 'schema' column, reducing db I/O and payload size.
-  const rows = await db
-    .select({
-      id: forms.id,
-      tenantId: forms.tenantId,
-      lineChannelId: forms.lineChannelId,
-      name: forms.name,
-      status: forms.status,
-      triggerKeyword: forms.triggerKeyword,
-      version: forms.version,
-      createdAt: forms.createdAt,
-      updatedAt: forms.updatedAt,
-    })
-    .from(forms)
-    .where(eq(forms.tenantId, tenant.id))
-    .orderBy(desc(forms.createdAt));
-  return c.json(rows);
-});
+// メソッドチェーンで定義する。app.get(...) を文として並べると、ルートごとのレスポンスの型が
+// app の型に残らず、frontend と共有する型（src/rpc-types.ts）を導けない。
+const app = new Hono()
+  .get('/', async (c) => {
+    const tenant = c.get('tenant');
+    // ⚡ Bolt: Select only scalar fields for list endpoints to avoid loading the large JSON 'schema' column, reducing db I/O and payload size.
+    const rows = await db
+      .select({
+        id: forms.id,
+        tenantId: forms.tenantId,
+        lineChannelId: forms.lineChannelId,
+        name: forms.name,
+        status: forms.status,
+        triggerKeyword: forms.triggerKeyword,
+        version: forms.version,
+        createdAt: forms.createdAt,
+        updatedAt: forms.updatedAt,
+      })
+      .from(forms)
+      .where(eq(forms.tenantId, tenant.id))
+      .orderBy(desc(forms.createdAt));
+    return c.json(rows);
+  })
+  .get('/:id', idParam, async (c) => {
+    const tenant = c.get('tenant');
+    const id = c.req.param('id');
+    const [row] = await db
+      .select(formColumns)
+      .from(forms)
+      .where(and(eq(forms.id, id), eq(forms.tenantId, tenant.id)))
+      .limit(1);
+    if (!row) return c.text('Not Found', 404);
+    return c.json(row);
+  })
+  .post('/', jsonBody(formCreateBody), async (c) => {
+    const tenant = c.get('tenant');
+    const body = c.req.valid('json');
 
-app.get('/:id', idParam, async (c) => {
-  const tenant = c.get('tenant');
-  const id = c.req.param('id');
-  const [row] = await db
-    .select(formColumns)
-    .from(forms)
-    .where(and(eq(forms.id, id), eq(forms.tenantId, tenant.id)))
-    .limit(1);
-  if (!row) return c.text('Not Found', 404);
-  return c.json(row);
-});
+    // 入力だけで決まる検証は、DB を読む前に行う
+    const schemaError = validateSchema(body.schema);
+    if (schemaError) return c.text(schemaError, 400);
 
-app.post('/', jsonBody(formCreateBody), async (c) => {
-  const tenant = c.get('tenant');
-  const body = c.req.valid('json');
+    // line_channel がテナント配下かを確認
+    const [channel] = await db
+      .select({ id: lineChannels.id })
+      .from(lineChannels)
+      .where(
+        and(
+          eq(lineChannels.id, body.lineChannelId),
+          eq(lineChannels.tenantId, tenant.id),
+        ),
+      )
+      .limit(1);
+    if (!channel) return c.text('lineChannelId not in this tenant', 400);
 
-  // 入力だけで決まる検証は、DB を読む前に行う
-  const schemaError = validateSchema(body.schema);
-  if (schemaError) return c.text(schemaError, 400);
-
-  // line_channel がテナント配下かを確認
-  const [channel] = await db
-    .select({ id: lineChannels.id })
-    .from(lineChannels)
-    .where(
-      and(
-        eq(lineChannels.id, body.lineChannelId),
-        eq(lineChannels.tenantId, tenant.id),
-      ),
-    )
-    .limit(1);
-  if (!channel) return c.text('lineChannelId not in this tenant', 400);
-
-  const quota = await checkQuota(tenant.id, tenant.plan, 'forms', {
-    unlimited: tenant.unlimited,
-  });
-  if (!quota.allowed) {
-    return c.json({ error: 'フォームの作成上限に達しています', ...quota }, 403);
-  }
-
-  const [created] = await db
-    .insert(forms)
-    .values({
-      tenantId: tenant.id,
-      lineChannelId: body.lineChannelId,
-      name: body.name,
-      status: body.status ?? 'draft',
-      triggerKeyword: body.triggerKeyword ?? null,
-      schema: body.schema as Record<string, unknown>,
-    })
-    .returning(formColumns);
-  if (!created) throw new Error('Form insert returned no row');
-
-  return c.json(created, 201);
-});
-
-app.patch('/:id', idParam, jsonBody(formPatchBody), async (c) => {
-  const tenant = c.get('tenant');
-  const id = c.req.param('id');
-  const body = c.req.valid('json');
-
-  const update: Partial<typeof forms.$inferInsert> = { updatedAt: new Date() };
-  if (body.name !== undefined) update.name = body.name;
-  if (body.status !== undefined) update.status = body.status;
-  if (body.triggerKeyword !== undefined)
-    update.triggerKeyword = body.triggerKeyword;
-  const schemaError =
-    body.schema === undefined ? null : validateSchema(body.schema);
-  if (body.schema !== undefined && !schemaError) update.schema = body.schema;
-
-  // 現在の状態を読んで判定してから書き込むまでに、並行した更新で状態が変わらないように行をロックする
-  return db.transaction(async (tx) => {
-    const where = and(eq(forms.id, id), eq(forms.tenantId, tenant.id));
-    const publishesStored =
-      body.status === 'published' && body.schema === undefined;
-
-    if (schemaError || publishesStored) {
-      const [row] = await tx
-        .select({ schema: forms.schema, status: forms.status })
-        .from(forms)
-        .where(where)
-        .for('update');
-      const rejection = rejectionFor(row, body, schemaError);
-      if (rejection) return c.text(rejection, 400);
+    const quota = await checkQuota(tenant.id, tenant.plan, 'forms', {
+      unlimited: tenant.unlimited,
+    });
+    if (!quota.allowed) {
+      return c.json(
+        { error: 'フォームの作成上限に達しています', ...quota },
+        403,
+      );
     }
 
-    const [updated] = await tx
-      .update(forms)
-      .set(update)
-      .where(where)
+    const [created] = await db
+      .insert(forms)
+      .values({
+        tenantId: tenant.id,
+        lineChannelId: body.lineChannelId,
+        name: body.name,
+        status: body.status ?? 'draft',
+        triggerKeyword: body.triggerKeyword ?? null,
+        schema: body.schema as Record<string, unknown>,
+      })
       .returning(formColumns);
+    if (!created) throw new Error('Form insert returned no row');
 
-    if (!updated) return c.text('Not Found', 404);
-    return c.json(updated);
+    return c.json(created, 201);
+  })
+  .patch('/:id', idParam, jsonBody(formPatchBody), async (c) => {
+    const tenant = c.get('tenant');
+    const id = c.req.param('id');
+    const body = c.req.valid('json');
+
+    const update: Partial<typeof forms.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+    if (body.name !== undefined) update.name = body.name;
+    if (body.status !== undefined) update.status = body.status;
+    if (body.triggerKeyword !== undefined)
+      update.triggerKeyword = body.triggerKeyword;
+    const schemaError =
+      body.schema === undefined ? null : validateSchema(body.schema);
+    if (body.schema !== undefined && !schemaError) update.schema = body.schema;
+
+    // 現在の状態を読んで判定してから書き込むまでに、並行した更新で状態が変わらないように行をロックする
+    return db.transaction(async (tx) => {
+      const where = and(eq(forms.id, id), eq(forms.tenantId, tenant.id));
+      const publishesStored =
+        body.status === 'published' && body.schema === undefined;
+
+      if (schemaError || publishesStored) {
+        const [row] = await tx
+          .select({ schema: forms.schema, status: forms.status })
+          .from(forms)
+          .where(where)
+          .for('update');
+        const rejection = rejectionFor(row, body, schemaError);
+        if (rejection) return c.text(rejection, 400);
+      }
+
+      const [updated] = await tx
+        .update(forms)
+        .set(update)
+        .where(where)
+        .returning(formColumns);
+
+      if (!updated) return c.text('Not Found', 404);
+      return c.json(updated);
+    });
+  })
+  .delete('/:id', idParam, async (c) => {
+    const tenant = c.get('tenant');
+    const id = c.req.param('id');
+    await db
+      .delete(forms)
+      .where(and(eq(forms.id, id), eq(forms.tenantId, tenant.id)));
+    return c.body(null, 204);
   });
-});
-
-app.delete('/:id', idParam, async (c) => {
-  const tenant = c.get('tenant');
-  const id = c.req.param('id');
-  await db
-    .delete(forms)
-    .where(and(eq(forms.id, id), eq(forms.tenantId, tenant.id)));
-  return c.body(null, 204);
-});
 
 export default app;
+export type FormsRoute = typeof app;
