@@ -162,3 +162,76 @@ describe('FormSchemaInput', () => {
     expect(parsed.steps.q2).toBeDefined();
   });
 });
+
+describe('FormSchemaInput の LINE の上限', () => {
+  const build = ({
+    stepId = 'q1',
+    prompt = '質問',
+    thanks = '完了',
+    label = 'A',
+    value = 'a',
+    choiceCount = 1,
+  }) => ({
+    startStep: stepId,
+    steps: {
+      [stepId]: {
+        type: 'choice',
+        prompt,
+        field: 'f',
+        choices: Array.from({ length: choiceCount }, () => ({
+          label,
+          value,
+          next: 'end',
+        })),
+      },
+      end: { type: 'end', thanks },
+    },
+  });
+  const errorPaths = (input: unknown) =>
+    FormSchemaInput.safeParse(input).error?.issues.map((i) =>
+      i.path.join('.'),
+    ) ?? [];
+
+  it.each([
+    // data はちょうど 300 文字
+    { stepId: 'あ'.repeat(12), value: 'い'.repeat(20) },
+    { prompt: 'a'.repeat(5000), thanks: 'a'.repeat(5000) },
+  ])('上限ちょうどは受理する (%#)', (input) => {
+    expect(errorPaths(build(input))).toEqual([]);
+  });
+
+  it.each([
+    // data は 309 文字
+    {
+      input: { stepId: 'あ'.repeat(13), value: 'い'.repeat(20) },
+      path: `steps.${'あ'.repeat(13)}.choices.0.value`,
+    },
+    { input: { prompt: 'a'.repeat(5001) }, path: 'steps.q1.prompt' },
+    { input: { thanks: 'a'.repeat(5001) }, path: 'steps.end.thanks' },
+    { input: { prompt: ' \n　' }, path: 'steps.q1.prompt' },
+    { input: { thanks: '' }, path: 'steps.end.thanks' },
+    { input: { label: ' ' }, path: 'steps.q1.choices.0.label' },
+    { input: { choiceCount: 0 }, path: 'steps.q1.choices' },
+    { input: { value: '\ud800' }, path: 'steps.q1.choices.0.value' },
+    { input: { stepId: 'q\udc00' }, path: 'steps.q\udc00.choices.0.value' },
+  ])('$path の違反を拒否する', ({ input, path }) => {
+    expect(errorPaths(build(input))).toEqual([path]);
+  });
+
+  it('text ステップの空の質問文を拒否する', () => {
+    const input = {
+      startStep: 'q1',
+      steps: {
+        q1: { type: 'text', prompt: '', field: 'f', next: 'end' },
+        end: { type: 'end', thanks: '完了' },
+      },
+    };
+    expect(errorPaths(input)).toEqual(['steps.q1.prompt']);
+  });
+
+  it('保存済みのフォームを読む parseFormSchema は、上限を超えていても読める', () => {
+    expect(() =>
+      parseFormSchema(build({ prompt: '', choiceCount: 0 })),
+    ).not.toThrow();
+  });
+});
