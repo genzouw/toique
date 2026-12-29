@@ -685,4 +685,31 @@ describe('FormEdit', () => {
       ),
     );
   });
+
+  it('保存中に別のフォームへ移動しても、遅れて届いた応答を移動先に反映しない', async () => {
+    vi.mocked(api.getForm).mockReset();
+    vi.mocked(api.getForm)
+      .mockResolvedValueOnce(savedForm)
+      .mockResolvedValueOnce(otherForm);
+    let resolveSave!: (f: typeof savedForm) => void;
+    vi.mocked(api.updateForm).mockReset();
+    vi.mocked(api.updateForm)
+      .mockReturnValueOnce(new Promise((r) => (resolveSave = r)))
+      .mockResolvedValueOnce({ ...otherForm, version: 8 });
+    const go = renderWithNavigate('/forms/form-1');
+    fireEvent.click(await screen.findByRole('button', { name: '保存' }));
+
+    await go('/forms/form-2');
+    await screen.findByRole('heading', { name: '別' });
+    await act(async () => resolveSave({ ...savedForm, version: 2 }));
+    expect(screen.getByRole('heading', { name: '別' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await vi.waitFor(() =>
+      expect(api.updateForm).toHaveBeenLastCalledWith(
+        'form-2',
+        expect.objectContaining({ version: 7 }),
+      ),
+    );
+  });
 });
