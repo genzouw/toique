@@ -116,6 +116,107 @@ describe('FormSchemaBuilder', () => {
     ]);
   });
 
+  describe('一列に並べられないフォーム', () => {
+    const text = (next: string) => ({
+      type: 'text',
+      prompt: 'Q',
+      field: next,
+      next,
+    });
+    const done = { type: 'end', thanks: 'ありがとう' };
+
+    it.each<{ name: string; steps: BuiltSchema['steps'] }>([
+      {
+        name: '選択肢ごとに行き先が違う',
+        steps: {
+          a: {
+            type: 'choice',
+            prompt: 'Q1',
+            field: 'a',
+            choices: [
+              { label: 'x', value: 'x', next: 'b' },
+              { label: 'y', value: 'y', next: 'c' },
+            ],
+          },
+          b: text('done'),
+          c: text('done'),
+          done,
+        },
+      },
+      {
+        name: '途中の質問を飛ばす選択肢がある',
+        steps: {
+          a: {
+            type: 'choice',
+            prompt: 'Q1',
+            field: 'a',
+            choices: [
+              { label: 'x', value: 'x', next: 'b' },
+              { label: 'y', value: 'y', next: 'done' },
+            ],
+          },
+          b: text('done'),
+          done,
+        },
+      },
+      {
+        name: '前の質問へ戻る',
+        steps: { a: text('b'), b: text('a'), done },
+      },
+      {
+        name: 'どこからもたどれないステップがある',
+        steps: { a: text('done'), b: text('done'), done },
+      },
+      {
+        name: '選択肢が空の質問で終わり、完了ステップが無い',
+        steps: {
+          a: { type: 'choice', prompt: 'Q1', field: 'a', choices: [] },
+        },
+      },
+      {
+        name: '選択肢が空の質問の先に、たどれない「完了」がある',
+        steps: {
+          a: { type: 'choice', prompt: 'Q1', field: 'a', choices: [] },
+          完了: done,
+        },
+      },
+    ])('$name: 編集欄の代わりに案内を出す', ({ steps }) => {
+      const { onChange } = setup({ startStep: 'a', steps });
+
+      expect(
+        screen.getByText(/JSON タブで編集してください/),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('全ての選択肢の行き先が同じなら、これまでどおり編集できる', () => {
+      const choices = [
+        { label: 'x', value: 'x', next: 'done' },
+        { label: 'y', value: 'y', next: 'done' },
+      ];
+      const { lastSchema } = setup({
+        startStep: 'a',
+        steps: {
+          a: { type: 'choice', prompt: 'Q1', field: 'a', choices },
+          done,
+        },
+      });
+
+      fireEvent.change(screen.getByLabelText('ステップ 1 の質問文'), {
+        target: { value: 'Q1 改' },
+      });
+
+      expect(lastSchema().steps.a).toEqual({
+        type: 'choice',
+        prompt: 'Q1 改',
+        field: 'a',
+        choices,
+      });
+    });
+  });
+
   describe('ステップ名と field の重複', () => {
     const rename = (n: number, value: string) =>
       fireEvent.change(screen.getByLabelText(`ステップ ${n} の名前`), {

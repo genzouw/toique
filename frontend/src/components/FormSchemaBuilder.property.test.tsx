@@ -66,3 +66,62 @@ it('追加・削除・移動をどの順に行っても、画面の全ステッ�
     },
   );
 }, 30_000);
+
+// 分岐・合流・循環・たどれないステップを含む、行き先が全て実在するスキーマ
+const anySchema = fc.integer({ min: 1, max: 4 }).chain((count) => {
+  const ids = Array.from({ length: count }, (_, i) => `s${i}`);
+  const next = fc.constantFrom(...ids);
+  const step = (id: string) =>
+    fc.oneof(
+      next.map((to) => ({ type: 'text', prompt: 'Q', field: id, next: to })),
+      fc.array(next, { minLength: 1, maxLength: 3 }).map((targets) => ({
+        type: 'choice',
+        prompt: 'Q',
+        field: id,
+        choices: targets.map((to) => ({ label: 'x', value: 'x', next: to })),
+      })),
+      fc.constant({ type: 'end', thanks: 'ありがとう' }),
+    );
+  return fc.tuple(...ids.map(step)).map((steps) => ({
+    startStep: 's0',
+    steps: Object.fromEntries(ids.map((id, i) => [id, steps[i]])),
+  }));
+});
+
+const withoutThanks = (steps: Record<string, unknown>) =>
+  Object.fromEntries(
+    Object.entries(steps).map(([id, step]) => [
+      id,
+      { ...(step as object), thanks: undefined },
+    ]),
+  );
+
+it('どんな行き先のフォームでも、文言の編集でステップと行き先が変わらない', async () => {
+  let edited = 0;
+  await fc.assert(
+    fc.property(anySchema, (initial) => {
+      const onChange = vi.fn<(s: BuiltSchema | null) => void>();
+      render(<FormSchemaBuilder schema={initial} onChange={onChange} />);
+      try {
+        // 編集できるフォームには、完了メッセージの欄が必ず 1 つある
+        const thanks = screen.queryByLabelText('完了メッセージ');
+        if (thanks) {
+          edited++;
+          fireEvent.change(thanks, { target: { value: '変えた文言' } });
+        }
+        // onChange が呼ばれなければ、読み込んだスキーマがそのまま保存される
+        const { lastCall } = onChange.mock;
+        const saved = lastCall ? lastCall[0] : initial;
+        if (!saved) throw new Error('ステップが重複している');
+        expect(withoutThanks(saved.steps)).toEqual(
+          withoutThanks(initial.steps),
+        );
+      } finally {
+        cleanup();
+      }
+    }),
+    { numRuns: 300, seed: 1 },
+  );
+  // 編集できるフォームが 1 件も生成されなければ、編集後のスキーマを確かめていない
+  expect(edited).toBeGreaterThan(0);
+}, 30_000);
