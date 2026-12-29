@@ -12,7 +12,7 @@
     // Tailwind v4 は vite plugin 経由で利用、tailwind.config.* を持たないため誤検知される
     "tailwindcss",
     "tw-animate-css",
-    // Cloudflare Pages の wrangler は CLI 用 (デプロイ workflow から呼ぶ)
+    // wrangler は E2E と Lighthouse CI が pages dev を呼ぶ (本番デプロイは deploy/ の依存を使う)
     "wrangler",
     // Lighthouse CI は lighthouse.yml から CLI として呼ぶ (コード内の import が無い)
     "@lhci/cli"
