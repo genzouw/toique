@@ -147,7 +147,7 @@ Issue [#234](https://github.com/genzouw/toique/issues/234) で観測経路を強
 | ストレージ        | 当面なし。`console.info` 経由で Cloudflare のログに 1 行 JSON で出力。URL の `token` クエリの値は伏せる             |
 | `_headers` 側設定 | `Reporting-Endpoints: csp-endpoint="/api/csp-report"` + CSP の `report-uri /api/csp-report; report-to csp-endpoint` |
 | `Referer`         | `/reset-password` と `/verify-email` は `Referrer-Policy: origin`。リクエストログの `referer` にトークンを残さない  |
-| 本番デプロイ      | `.github/workflows/deploy.yml` が `frontend/` で `wrangler pages deploy` を実行し、`functions/` をアップロードする  |
+| 本番デプロイ      | `.github/workflows/deploy.yml` が `frontend/deploy/` に `functions/` を複製して `wrangler pages deploy` を実行する |
 | 本番の疎通検査    | `.github/workflows/production-smoke.yml` が `text/plain` を `POST` し、`415` を期待する（ログは残らない）           |
 | 利用枠            | Workers Free の 1 日 100,000 リクエスト（アカウント単位）。受信口に件数の制限は無い                                 |
 

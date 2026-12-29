@@ -100,7 +100,7 @@ jobs:
 
       # 特商法表記の事業者情報が未設定のままビルドすると、placeholder がそのまま本番に公開される。
       # ビルドは成功してしまうため、ビルド前に fail fast する。
-      # 値を使うのは deploy-frontend のビルドだが、そこで止めると Backend だけが新しい版になり、
+      # 値を使うのは build-frontend のビルドだが、そこで止めると Backend だけが新しい版になり、
       # Frontend が古い版のまま止まる (#1097)。そのため Backend のデプロイより前のここで検査する。
       - name: Validate required Tokushoho variables
         env:
@@ -380,9 +380,60 @@ jobs:
             --project="${GCP_PROJECT_ID}" \
             --image="${IMAGE}"
 
+  # ビルドは依存のコードを実行するため、Cloudflare のトークンを使う deploy-frontend とジョブを分ける。
+  # 同じジョブで行うと、依存のコードが wrangler を書き換えてトークンを受け取れる (#1350)。
+  build-frontend:
+    name: Frontend (build)
+    needs: deploy-backend
+    runs-on: ubuntu-latest
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    if: github.event.workflow_run.conclusion == 'success'
+    permissions:
+      contents: read
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # 特商法表記の変数 (VITE_COMPANY_NAME など) の検査は、deploy-backend の
+      # 「Validate required Tokushoho variables」で Backend のデプロイ前に行う (#1097)。
+      # zizmor cache-poisoning は setup-bun のデフォルトキャッシュを検知するが、本ワークフローは
+      # workflow_run + branches: [main] でメインブランチ限定起動のため PR 由来のキャッシュ毒は発生しない。
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0  # zizmor: ignore[cache-poisoning]
+        with:
+          bun-version: 1.5.0
+      - name: Install and build
+        working-directory: frontend
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+        env:
+          VITE_API_URL: https://${{ env.API_DOMAIN }}
+          VITE_SITE_ORIGIN: ${{ env.SITE_ORIGIN }}
+          VITE_GA_TRACKING_ID: ${{ vars.VITE_GA_TRACKING_ID }}
+          # 特商法表記 (src/pages/Tokushoho.tsx) の事業者情報。未設定だと英語の placeholder が本番に出る。
+          VITE_COMPANY_NAME: ${{ vars.VITE_COMPANY_NAME }}
+          VITE_REPRESENTATIVE_NAME: ${{ vars.VITE_REPRESENTATIVE_NAME }}
+          VITE_CONTACT_EMAIL: ${{ vars.VITE_CONTACT_EMAIL }}
+      - name: Upload build output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          # Re-run all jobs で前の試行の同名 artifact が残っていても、上げ直せるようにする。
+          overwrite: true
+          # 既定では . で始まるファイルが外れ、public/.well-known/ などが本番にだけ出なくなる。
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
   deploy-frontend:
     name: Frontend (Cloudflare Pages)
-    needs: deploy-backend
+    needs: build-frontend
     runs-on: ubuntu-latest
     # Cloudflare のトークンは、main からだけ使えるこの Environment の Secret に置く。
     # 外すと、トークンを main 以外のブランチのワークフローから読める場所へ戻すことになる (#1329)。
@@ -415,36 +466,35 @@ jobs:
           if [ "$missing" -ne 0 ]; then
             exit 1
           fi
-      # 特商法表記の変数 (VITE_COMPANY_NAME など) の検査は、deploy-backend の
-      # 「Validate required Tokushoho variables」で Backend のデプロイ前に行う (#1097)。
-      # zizmor cache-poisoning は setup-bun のデフォルトキャッシュを検知するが、本ワークフローは
-      # workflow_run + branches: [main] でメインブランチ限定起動のため PR 由来のキャッシュ毒は発生しない。
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0  # zizmor: ignore[cache-poisoning]
+      # ビルドのジョブや CI が書き込むキャッシュの bun を使わないよう、キャッシュを無効にする。
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
-      - name: Install and build
-        working-directory: frontend
+          no-cache: true
+      - name: Download build output
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend-dist
+          path: frontend/deploy/dist
+      # wrangler は frontend/ ではなく frontend/deploy/ の依存から入れる。frontend/bun.lock から入れると、
+      # ほかの依存の更新で wrangler が読み込む依存の版も変わる (#1350)。
+      # wrangler pages deploy は実行ディレクトリの functions/ だけを Pages Functions として
+      # アップロードするため (#1167)、functions/ も frontend/deploy/ に置く。
+      - name: Install wrangler
+        working-directory: frontend/deploy
         run: |
           bun install --frozen-lockfile
-          bun run build
-        env:
-          VITE_API_URL: https://${{ env.API_DOMAIN }}
-          VITE_SITE_ORIGIN: ${{ env.SITE_ORIGIN }}
-          VITE_GA_TRACKING_ID: ${{ vars.VITE_GA_TRACKING_ID }}
-          # 特商法表記 (src/pages/Tokushoho.tsx) の事業者情報。未設定だと英語の placeholder が本番に出る。
-          VITE_COMPANY_NAME: ${{ vars.VITE_COMPANY_NAME }}
-          VITE_REPRESENTATIVE_NAME: ${{ vars.VITE_REPRESENTATIVE_NAME }}
-          VITE_CONTACT_EMAIL: ${{ vars.VITE_CONTACT_EMAIL }}
+          cp -R ../functions functions
       # wranglerVersion に '4' のようなメジャー指定を渡すと、実行時点の 4 系の最新版を入れる (#1150)。
       # Cloudflare の API トークンを扱うステップで公開直後の版が動くのを防ぐため、
-      # Install and build が入れた版 (frontend/bun.lock) をそのまま渡し、版の出どころを bun.lock に一本化する。
-      - name: Resolve wrangler version from frontend/bun.lock
+      # Install wrangler が入れた版 (frontend/deploy/bun.lock) をそのまま渡し、版の出どころを bun.lock に一本化する。
+      - name: Resolve wrangler version from frontend/deploy/bun.lock
         id: wrangler-version
-        working-directory: frontend
+        working-directory: frontend/deploy
         run: |
           version="$(grep -oE '^ +"wrangler": \["wrangler@[0-9]+\.[0-9]+\.[0-9]+"' bun.lock | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)"
           if [ "$(printf '%s\n' "$version" | grep -c .)" -ne 1 ]; then
-            echo "::error::frontend/bun.lock から wrangler の版を 1 つに決められません (見つかった値: '${version}')。"
+            echo "::error::frontend/deploy/bun.lock から wrangler の版を 1 つに決められません (見つかった値: '${version}')。"
             exit 1
           fi
           echo "wrangler の版: ${version}"
@@ -456,11 +506,9 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           # wrangler は engines.node の下限未満の Node では起動しない。bun 経由で起動しても、動くのは Bun ではなくランナーの Node なので、
           # ランナーイメージの既定の Node がその下限以上であることが前提 (起動拒否の事例: #314)。
-          # 版は frontend/bun.lock の値で固定する (上の Resolve wrangler version ステップ)。
+          # 版は frontend/deploy/bun.lock の値で固定する (上の Resolve wrangler version ステップ)。
           wranglerVersion: ${{ steps.wrangler-version.outputs.version }}
-          # wrangler pages deploy は実行ディレクトリの functions/ だけを Pages Functions として
-          # アップロードするため、frontend で実行する (#1167)。
-          workingDirectory: frontend
+          workingDirectory: frontend/deploy
           command: pages deploy dist --project-name ${{ env.CF_PAGES_PROJECT }} --commit-dirty=true --commit-hash=${{ github.sha }} --commit-message="Deploy ${{ github.sha }}"
 
   # デプロイ直後の本番の検査。検査の定義は production-smoke.yml にあり、同じ内容を schedule でも実行する。

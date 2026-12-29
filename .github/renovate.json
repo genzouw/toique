@@ -30,7 +30,7 @@
       "修正版 (OSV-Scanner が検出する脆弱性など) は、この設定がないと取り込まれない。",
       "実行は月曜 06:30 JST の OSV-Scanner 週次スキャンより前に収める。",
       "lockFileMaintenance はリリース時刻を持たず、トップレベルの minimumReleaseAge (3 days) の対象外のため、",
-      "推移的依存の冷却期間はルート・backend/・frontend/ の bunfig.toml (install.minimumReleaseAge) で Bun に判定させる。",
+      "推移的依存の冷却期間はルート・backend/・frontend/・frontend/deploy/ の bunfig.toml (install.minimumReleaseAge) で Bun に判定させる。",
       "Renovate の実行環境で bunfig.toml が効くことは未確認。最初の PR で、版が変わったパッケージに",
       "PR 作成時刻から 3 日以内に公開された版が無いことを確かめるまで (手順は Issue #1186 の「検証方法」)、",
       "automerge は false にして、差分を確認してから手動でマージする。",
@@ -479,7 +479,7 @@
       "description": [
         "本番デプロイ (deploy.yml) で認証情報を受け取るコマンドが読み込む npm パッケージの更新は自動マージしない (#1334)。",
         "drizzle-kit migrate は本番の DATABASE_URL を受け取り、drizzle-orm・postgres・esbuild を読み込む。",
-        "wrangler は Cloudflare のデプロイ用トークンを受け取り、esbuild・undici・ws を読み込む (この 3 つの版は frontend の overrides で決まる)。",
+        "Cloudflare のデプロイ用トークンを受け取る wrangler は、frontend/deploy の依存だけを読み込むため、下の frontend/deploy/** のルールで扱う (#1350)。",
         "これらのコマンドが読み込むパッケージを package.json に直接書いて版を指定するときは、ここにも足す。",
         "上の automerge のルールより後に置き、そちらを上書きする。"
       ],
@@ -491,10 +491,18 @@
         "drizzle-kit",
         "drizzle-orm",
         "esbuild",
-        "postgres",
-        "undici",
-        "wrangler",
-        "ws"
+        "postgres"
+      ],
+      "automerge": false
+    },
+    {
+      "description": [
+        "本番デプロイの wrangler とその依存 (frontend/deploy) の更新は自動マージしない (#1350)。",
+        "上の automerge のルールより後に置き、そちらを上書きする。",
+        "同じ依存の更新は 1 本の PR にまとまるため、frontend/package.json にも書いている wrangler・esbuild・sharp・undici・ws の更新も手動マージになる。"
+      ],
+      "matchFileNames": [
+        "frontend/deploy/**"
       ],
       "automerge": false
     }

@@ -9,8 +9,10 @@ import jsxA11y from 'eslint-plugin-jsx-a11y';
 export default tseslint.config(
   {
     // playwright-report/, test-results/, .wrangler/ は実行成果物。
+    // deploy/ には、手動デプロイ (docs/manual-deploy.md) で build の成果物と functions/ を複製する。
     ignores: [
       'dist/',
+      'deploy/',
       'scripts/',
       'playwright-report/',
       'test-results/',
