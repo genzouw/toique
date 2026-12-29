@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import db from '../db.js';
 import { forms, lineChannels, tenants } from '../schema.js';
@@ -244,6 +244,27 @@ describe('検証を通らないスキーマが保存済みのフォームの PAT
       schema: newer,
       version: 2,
     });
+  });
+
+  it('並行する保存の確定を待ってから版を比べる', async () => {
+    let pending!: Promise<Response>;
+    await db.transaction(async (tx) => {
+      await tx.update(forms).set({ version: 2 }).where(eq(forms.id, formId));
+      const [holder] = await tx.execute(sql`select pg_backend_pid() as pid`);
+      pending = Promise.resolve(patch({ name: 'g', version: 1 }));
+      // PATCH がこのトランザクションのロックを待ち始めてからコミットする。
+      // pg_stat_activity はトランザクション内では内容が固定されるため、tx の外から見る
+      await vi.waitFor(async () => {
+        const waiting = await db.execute(
+          sql`select 1 from pg_stat_activity
+              where ${holder!.pid}::int = any(pg_blocking_pids(pid))`,
+        );
+        expect(waiting).toHaveLength(1);
+      });
+    });
+
+    expect((await pending).status).toBe(409);
+    expect(await storedForm()).toMatchObject({ name: 'f', version: 2 });
   });
 
   it('他のテナントからの版を添えた保存は、版が違っても 404 にする', async () => {
