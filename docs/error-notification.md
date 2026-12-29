@@ -41,7 +41,8 @@ DB の失敗を処理名で分けるのは、スタックトレースにライ�
 前提: 設定する人に、対象のプロジェクトの次のロールがあること。
 
 - `roles/errorreporting.user`（通知の設定）
-- `roles/monitoring.editor`（通知チャネルの作成）
+- `roles/monitoring.editor`（API の有効化と通知チャネルの作成）
+- `roles/logging.logWriter`（確認用のエラーの登録）
 
 1. Error Reporting の API を有効にする。
 
