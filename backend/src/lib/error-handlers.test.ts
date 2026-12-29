@@ -92,6 +92,12 @@ describe('applyErrorHandlers', () => {
         '/api/auth/reset-password/secret-path-token',
         'POST /api/auth/reset-password/[REDACTED]',
       ],
+      // ハンドラが無いパスは、毎回変わるパスでなくミドルウェアのパターンになる
+      [
+        'a path without a handler',
+        '/api/v1/guarded/123/unknown',
+        'POST /api/v1/guarded/*',
+      ],
     ])('names the operation of an error in %s', async (_, path, operation) => {
       const fail = () => {
         throw new Error('boom');

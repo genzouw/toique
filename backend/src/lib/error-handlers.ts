@@ -8,7 +8,7 @@ import { logger as appLogger } from './logger.js';
 // better-auth の経路は 1 つのワイルドカードに載っているため、パターンでは処理を区別できず、パスを使う
 function operationName(c: Context, path: string): string {
   const route = routePath(c, -1);
-  return `${c.req.method} ${route.endsWith('*') ? path : route}`;
+  return `${c.req.method} ${route === '/api/auth/*' ? path : route}`;
 }
 
 export function applyErrorHandlers(app: Hono): void {
