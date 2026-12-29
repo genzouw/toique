@@ -50,6 +50,24 @@ async function sendAuthEmail(input: {
 // フロント側の /verify-email・/reset-password ページが受けて、backend の API を呼び出す。
 const FRONTEND_URL = frontendUrl;
 
+// better-auth は、利用者の入力の誤りや、第三者が直接呼べる無効化済みの機能も error で記録する。
+// error はメールで通知されるため、これらは warn にする。一覧に無いものは error のままにする
+const USER_INPUT_ERRORS =
+  /^(Invalid (origin|callbackURL|redirectURL|errorCallbackURL|newUserCallbackURL):|Provider not found\.|State not found$|Blocked cross-site navigation login attempt|(Delete user|Change email) is disabled\.)/;
+
+// 'Failed to parse state' は DB の失敗でも出るため、better-auth の StateError の code で見分ける
+function isUserInputError(message: string, args: unknown[]): boolean {
+  if (USER_INPUT_ERRORS.test(message)) return true;
+  if (message !== 'Failed to parse state') return false;
+  const [error] = args;
+  return (
+    error instanceof Error &&
+    ['state_mismatch', 'state_security_mismatch'].includes(
+      String(Reflect.get(error, 'code')),
+    )
+  );
+}
+
 export const auth = betterAuth({
   baseURL: process.env.BETTER_AUTH_URL || 'http://localhost:3000',
   secret: getAuthSecret(),
@@ -101,7 +119,10 @@ export const auth = betterAuth({
   // better-auth は既定で console.error を直接呼ぶため、失敗したクエリのパラメータ
   // （セッショントークンなど）が logger.ts の整形を通らずに出る。ログは logger.ts へ集約する。
   logger: {
-    log: (level, message, ...args) => logger[level](message, ...args),
+    log: (level, message, ...args) => {
+      const isInput = level === 'error' && isUserInputError(message, args);
+      logger[isInput ? 'warn' : level](message, ...args);
+    },
   },
   // 既定の onError や onAPIError.onError を使うと、better-call の router が APIError 以外の例外を
   // console.error で生のまま出力する。投げ直させて、app.onError（lib/error-handlers.ts）で記録する。
