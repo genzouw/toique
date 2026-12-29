@@ -436,18 +436,31 @@ function parseSchema(schema: FormSchema): StepDef[] {
   return steps;
 }
 
-/** steps から組み立て直しても、schema の全てのステップと、それぞれの行き先が残るか */
+/**
+ * steps から組み立て直しても、schema のステップが増減せず、それぞれの行き先と完了メッセージが残るか
+ * 選択肢が空の質問で走査が止まると parseSchema が完了ステップを補うため、増えていないことと、
+ * 同じ名前の完了ステップの文言を置き換えていないことも確かめる
+ */
 function keepsFlow(schema: FormSchema, steps: StepDef[]): boolean {
   const rebuilt = buildSchema(steps).steps;
-  return Object.entries(schema.steps ?? {}).every(([id, step]) => {
+  const originals = Object.entries(schema.steps ?? {});
+  if (originals.length !== Object.keys(rebuilt).length) return false;
+  return originals.every(([id, step]) => {
     if (!Object.hasOwn(rebuilt, id)) return false;
     const before = nextIds(step);
     const after = nextIds(rebuilt[id]);
     return (
+      endThanks(step) === endThanks(rebuilt[id]) &&
       before.length === after.length &&
       before.every((next, i) => next === after[i])
     );
   });
+}
+
+/** 完了ステップの文言。完了ステップでなければ null */
+function endThanks(step: unknown): unknown {
+  const { type, thanks } = step as { type?: unknown; thanks?: unknown };
+  return type === 'end' ? thanks || '' : null;
 }
 
 /** ステップの行き先。choice は選択肢の順に並べる */

@@ -167,6 +167,19 @@ describe('FormSchemaBuilder', () => {
         name: 'どこからもたどれないステップがある',
         steps: { a: text('done'), b: text('done'), done },
       },
+      {
+        name: '選択肢が空の質問で終わり、完了ステップが無い',
+        steps: {
+          a: { type: 'choice', prompt: 'Q1', field: 'a', choices: [] },
+        },
+      },
+      {
+        name: '選択肢が空の質問の先に、たどれない「完了」がある',
+        steps: {
+          a: { type: 'choice', prompt: 'Q1', field: 'a', choices: [] },
+          完了: done,
+        },
+      },
     ])('$name: 編集欄の代わりに案内を出す', ({ steps }) => {
       const { onChange } = setup({ startStep: 'a', steps });
 
