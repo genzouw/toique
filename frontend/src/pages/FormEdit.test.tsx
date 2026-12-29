@@ -1,5 +1,11 @@
 import { act, render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useNavigate,
+  type NavigateFunction,
+} from 'react-router';
 import { describe, it, expect, vi } from 'vitest';
 import FormEdit from './FormEdit';
 import { api, ApiError } from '../lib/api';
@@ -621,52 +627,61 @@ describe('FormEdit', () => {
     ).toEqual([1, 2]);
   });
 
-  it('新規作成の直後は再取得せず、選んだチャネルと版を保って保存する', async () => {
-    vi.mocked(api.updateForm).mockReset();
-    vi.mocked(api.updateForm).mockResolvedValueOnce({
-      ...savedForm,
-      version: 2,
-    });
-    vi.mocked(api.listChannels).mockResolvedValue([
-      { id: 'ch-1', displayName: 'チャネル1' },
-      { id: 'ch-2', displayName: 'チャネル2' },
-    ] as Awaited<ReturnType<typeof api.listChannels>>);
-    vi.mocked(api.createForm).mockResolvedValueOnce({
-      ...savedForm,
-      lineChannelId: 'ch-2',
-    });
-    vi.mocked(api.getForm).mockClear();
+  /** テストから画面を移動できるように、編集画面の横で navigate を取り出して描画する */
+  function renderWithNavigate(path: string) {
+    let navigate!: NavigateFunction;
+    function CaptureNavigate() {
+      navigate = useNavigate();
+      return null;
+    }
     render(
-      <MemoryRouter initialEntries={['/forms/new']}>
+      <MemoryRouter initialEntries={[path]}>
+        <CaptureNavigate />
         <Routes>
           <Route path="/forms/:id" element={<FormEdit />} />
         </Routes>
       </MemoryRouter>,
     );
+    return (to: string) => act(async () => void (await navigate(to)));
+  }
+
+  const otherForm = { ...savedForm, id: 'form-2', name: '別', version: 7 };
+
+  it('新規作成の直後は読み込み終わるまで保存できず、別のフォームから戻っても取得し直す', async () => {
+    vi.mocked(api.updateForm).mockReset();
+    vi.mocked(api.updateForm).mockResolvedValue({ ...savedForm, version: 2 });
+    vi.mocked(api.listChannels).mockResolvedValue([
+      { id: 'ch-1', displayName: 'チャネル1' },
+    ] as Awaited<ReturnType<typeof api.listChannels>>);
+    vi.mocked(api.createForm).mockResolvedValueOnce(savedForm);
+    let resolveCreated!: (f: typeof savedForm) => void;
+    vi.mocked(api.getForm).mockReset();
+    vi.mocked(api.getForm)
+      .mockReturnValueOnce(new Promise((r) => (resolveCreated = r)))
+      .mockResolvedValueOnce(otherForm)
+      .mockResolvedValueOnce(savedForm);
+    const go = renderWithNavigate('/forms/new');
     await screen.findByText('新規フォーム');
     fireEvent.change(screen.getByLabelText('表示名'), {
       target: { value: '査定' },
     });
-    fireEvent.change(screen.getByLabelText('LINE チャネル'), {
-      target: { value: 'ch-2' },
-    });
-    const save = screen.getByRole('button', { name: '保存' });
-    vi.mocked(api.listChannels).mockClear();
 
-    fireEvent.click(save);
-    await screen.findByRole('button', { name: 'フォームを削除' });
-    // 作成後の画面の読み込みが反映されてから確かめる
-    await vi.waitFor(() => expect(api.listChannels).toHaveBeenCalled());
-    await act(async () => {});
-    expect(screen.getByLabelText('LINE チャネル')).toHaveValue('ch-2');
-    expect(api.getForm).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(save).toBeEnabled());
-    fireEvent.click(save);
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    // 再取得の反映が保存より後になると版が戻るため、反映までは保存させない
+    await screen.findByText('読み込み中…');
+    expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
+    await act(async () => resolveCreated(savedForm));
+
+    await go('/forms/form-2');
+    expect(await screen.findByLabelText('表示名')).toHaveValue('別');
+    await go('/forms/form-1');
+    expect(await screen.findByLabelText('表示名')).toHaveValue('査定');
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     await vi.waitFor(() =>
       expect(api.updateForm).toHaveBeenCalledWith(
         'form-1',
-        expect.objectContaining({ version: 1 }),
+        expect.objectContaining({ name: '査定', version: 1 }),
       ),
     );
   });

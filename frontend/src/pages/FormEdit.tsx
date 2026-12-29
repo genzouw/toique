@@ -123,6 +123,13 @@ function toSaveErrorMessage(e: unknown): string {
 
 export default function FormEdit() {
   const { id } = useParams();
+  // 別のフォームへ移動したら作り直す。同じ画面を使い回すと、前のフォームの内容や版、
+  // 遅れて届いた応答が移動先に混ざり、そのまま保存される
+  return <FormEditor key={id} />;
+}
+
+function FormEditor() {
+  const { id } = useParams();
   const isNew = !id || id === 'new';
   const navigate = useNavigate();
 
@@ -160,18 +167,12 @@ export default function FormEdit() {
   const triggerInputId = useId();
   const jsonErrorId = useId();
 
-  // このページで作成したフォームの id。作成の応答が画面の内容になっているため、再取得しない
-  const createdIdRef = useRef<string | null>(null);
-
   useEffect(() => {
     void (async () => {
       try {
         const [chs, f] = await Promise.all([
           api.listChannels(),
-          // 再取得の反映が次の保存より後になると、版と入力が古い内容に戻る
-          !isNew && id !== createdIdRef.current
-            ? api.getForm(id!)
-            : Promise.resolve(null),
+          isNew ? Promise.resolve(null) : api.getForm(id!),
         ]);
         setChannels(chs);
         if (f) {
@@ -184,7 +185,7 @@ export default function FormEdit() {
             f.schema ?? (DEFAULT_SCHEMA as Record<string, unknown>);
           setSchemaObj(schema);
           setSchemaJson(JSON.stringify(schema, null, 2));
-        } else if (isNew && chs[0]) {
+        } else if (chs[0]) {
           setLineChannelId(chs[0].id);
         }
       } catch (e) {
@@ -309,9 +310,6 @@ export default function FormEdit() {
           triggerKeyword: triggerKeyword.trim() || null,
           schema,
         });
-        // 次の保存で使う版は、作成の応答から取り込む
-        createdIdRef.current = created.id;
-        setForm(created);
         void navigate(`/forms/${created.id}`, { replace: true });
       } else {
         // 版が分からないまま送ると、比較されずに書き込まれる
