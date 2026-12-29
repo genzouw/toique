@@ -29,4 +29,4 @@ jobs:
     # ci-workflows が手動で更新し、その版を本リポジトリが参照するまで反映されないため、
     # pr-secret-review.yml と版がずれる場合がある。
     # 詳細は docs/security/leak-prevention.md の「gitleaks のバージョン管理」を参照。
-    uses: genzouw/ci-workflows/.github/workflows/gitleaks.yml@9701b43178783fa34e16434eeaf0ab7de421d4eb # v1.5.111
+    uses: genzouw/ci-workflows/.github/workflows/gitleaks.yml@5b020416c06f96b9bc18b231cc7439a8182d479c # v1.6.3
