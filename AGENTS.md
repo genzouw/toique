@@ -158,7 +158,7 @@ Issue では「なぜ既存の無料サービスでは目的を達成できな�
 - **セキュリティスキャンは追加不要**: gitleaks / TruffleHog / secretlint / detect-secrets / CodeQL / Trivy / OSV-Scanner / zizmor / Scorecard / SBOM が既に稼働しています。GitGuardian / Snyk 等の追加 SaaS は不要です。
 - **Lint も追加不要**: actionlint / markdownlint-cli2 / lychee (リンク切れ検出) / hadolint / ShellCheck / typos / knip / commitlint / Squawk (マイグレーション SQL) が既に稼働しています。
 - **ローカル検証**: `bun run --cwd backend lint` / `bun run --cwd frontend lint` / 各 `typecheck` / `bun run test` が通ることを確認してください。
-- **frontend の型検査には backend の依存が必要**: frontend の `typecheck` は、先に backend のルート定義から API のレスポンスの型 (`backend/rpc-types/`、コミット対象外) を生成します。先に `bun install --cwd backend` を実行してください。frontend の `build` は型を検査しないため、`build` の成功を型検査の代わりにしないでください。レスポンスの型を共有するルートは、メソッドチェーンで定義します (`backend/src/rpc-types.ts`)。
+- **frontend の型検査には backend の依存が必要**: frontend の `typecheck` は、先に backend のルート定義から API のレスポンスの型 (`backend/rpc-types/`、コミット対象外) を生成します。先に `bun install --cwd backend` を実行してください。`backend/src/` の変更をコミットすると pre-commit が frontend の `typecheck` を実行するため、backend だけを変更する場合も `bun install --cwd frontend` が必要です。frontend の `build` は型を検査しないため、`build` の成功を型検査の代わりにしないでください。レスポンスの型を共有するルートは、メソッドチェーンで定義します (`backend/src/rpc-types.ts`)。
 - **トピックブランチ必須**: `main` への直接コミットは行わず、必ずトピックブランチを切って PR を作成してください。
 - **Jules のスケジュール実行ペルソナ (Palette / Bolt / Sentinel)**: プロンプトは Jules の Web UI 側にあり、リポジトリからは変更できません。ペルソナを追加・変更するときは、プロンプトに「PR タイトルは Conventional Commits に従う」ことを明記し、あわせて `scripts/normalize-pr-title.mjs` の `PERSONA_TYPES` に「ペルソナ名 → type」の対応を追記してください。
 

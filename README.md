@@ -83,7 +83,8 @@ LINE公式アカウントを接続し、対話型フォームで問い合わせ�
 # DBコンテナを起動
 docker compose up -d db
 
-# 依存パッケージインストール
+# 依存パッケージインストール（backend だけを変更する場合も、コミット時に frontend の型検査が走る）
+(cd frontend && bun install)
 cd backend && bun install
 
 # DBマイグレーション適用
