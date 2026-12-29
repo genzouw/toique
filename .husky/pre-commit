@@ -298,10 +298,11 @@ changed_backend=$(git diff --cached --name-only -- 'backend/src/')
 # frontend のテストは料金と上限の表示の突き合わせに backend の plan-config.ts を読む。
 changed_frontend=$(git diff --cached --name-only -- 'frontend/src/' 'backend/src/lib/plan-config.ts')
 # frontend の型検査は `tsc -b` の対象 (frontend/tsconfig*.json の include) と設定の変更でも実行する。
+# API のレスポンスの型は backend のルートから生成するため、backend/src/ の変更でも実行する。
 # テストの実行条件は frontend/src/ と plan-config.ts のまま。
 changed_frontend_types=$(git diff --cached --name-only -- \
   'frontend/src/' 'frontend/e2e/' 'frontend/functions/' 'frontend/*.config.ts' 'frontend/tsconfig*.json' \
-  'backend/src/lib/plan-config.ts')
+  'backend/src/' 'backend/tsconfig*.json')
 
 if [ -n "$changed_backend" ]; then
   echo "🔍 Running backend typecheck..."

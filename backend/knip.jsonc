@@ -1,5 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema-jsonc.json",
+  // rpc-types.ts は、生成した型宣言を通して frontend だけが参照する。
+  "entry": ["src/rpc-types.ts"],
   "project": ["src/**/*.ts"],
   "ignoreDependencies": [
     // esbuild は overrides 経由で再ピン留めしているだけで直接 import しない

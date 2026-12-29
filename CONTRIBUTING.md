@@ -65,4 +65,5 @@ bun install
 
 - 開発に着手する前に、Issue を作成またはアサインされていることを確認してください。
 - 作業は `main` ブランチから切ったトピックブランチで行い、PRの作成時には指定のテンプレートに従って記載をお願いします。
-- ローカルで `bun run format:check`, `bun run lint`, `bun run test` が通ることを必ず確認してください。
+- ローカルで `bun run format:check`, `bun run lint`, `bun run typecheck`, `bun run test` が通ることを必ず確認してください。
+- frontend の `typecheck` は、backend のルート定義から API の型を生成して使います。frontend だけを変更する場合も、先に `bun install --cwd backend` で backend の依存をインストールしてください。frontend の `build` は型を検査しません。

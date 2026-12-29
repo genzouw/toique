@@ -17,7 +17,7 @@ permissions:
   contents: read
   pull-requests: read
 
-# main への push では、migrations-lint・frontend・frontend-e2e・backend をパスで絞らず常に実行する。
+# main への push では、migrations-lint・frontend・frontend-typecheck・frontend-e2e・backend をパスで絞らず常に実行する。
 # deploy.yml は最新コミットの CI の成功だけを条件にするため、絞ると、取り消し・失敗した前の CI の
 # 変更が検証されないままデプロイされる。パスでの絞り込みは pull_request にだけ効かせる。
 jobs:
@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       frontend: ${{ steps.filter.outputs.frontend }}
+      frontend_types: ${{ steps.filter.outputs.frontend_types }}
       backend: ${{ steps.filter.outputs.backend }}
       migrations: ${{ steps.filter.outputs.migrations }}
     steps:
@@ -49,6 +50,15 @@ jobs:
               # frontend のテストが料金と上限の表示の突き合わせに読む。
               - 'backend/src/lib/plan-config.ts'
               - '.prettierrc'
+              - '.github/workflows/ci.yml'
+            # API のレスポンスの型は backend のルートから生成する。backend だけを変えた PR でも、
+            # frontend がレスポンスの変更に追従しているかを型検査で確かめる (Issue #1192)。
+            frontend_types:
+              - 'frontend/**'
+              - 'backend/src/**'
+              - 'backend/package.json'
+              - 'backend/bun.lock'
+              - 'backend/tsconfig*.json'
               - '.github/workflows/ci.yml'
             backend:
               - 'backend/**'
@@ -159,7 +169,7 @@ jobs:
         run: bun test scripts/lib/pre-push.test.mjs
 
   frontend:
-    name: Frontend (lint / typecheck / format / test / build)
+    name: Frontend (lint / format / test / build)
     needs: changes
     if: github.event_name == 'push' || needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
@@ -183,6 +193,36 @@ jobs:
           push: false
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend,ignore-error=true
+
+  frontend-typecheck:
+    # frontend の build は型を検査しないため、型の誤りを検出するのはこのジョブだけになる。
+    # deploy.yml は CI の成功を条件にデプロイするので、ここが失敗すると本番へ出ない。
+    name: Frontend (typecheck)
+    needs: changes
+    # !cancelled() を付ける理由は migrations-lint と同じ。
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.changes.result != 'success' || needs.changes.outputs.frontend_types == 'true') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      # typecheck は、先に backend の build:rpc-types で API の型を生成する。
+      - name: Install backend dependencies
+        working-directory: backend
+        run: bun install --frozen-lockfile
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: bun install --frozen-lockfile
+      - name: Typecheck
+        working-directory: frontend
+        run: bun run typecheck
 
   frontend-e2e:
     # Issue #234 の対応方針 (2): プレビュー環境想定での主要画面巡回 + CSP 違反検知。
@@ -353,6 +393,7 @@ jobs:
       - migrations-lint
       - scripts-test
       - frontend
+      - frontend-typecheck
       - frontend-e2e
       - backend
     if: always()
@@ -377,6 +418,7 @@ jobs:
             | {
                 "migrations-lint": "migrations",
                 "frontend": "frontend",
+                "frontend-typecheck": "frontend_types",
                 "frontend-e2e": "frontend",
                 "backend": "backend"
               } as $filter
