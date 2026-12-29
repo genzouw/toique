@@ -1,7 +1,7 @@
 # ビルドコンテキスト: リポジトリルート
 #
 # ベースイメージは Bun のバージョンを明示固定する。`.github/workflows/deploy.yml` の
-# `oven-sh/setup-bun` で migrations 用ランナーも同じ Bun (1.4.5) を使うため、両者が
+# `oven-sh/setup-bun` で migrations 用ランナーも同じ版の Bun を使うため、両者が
 # ズレない構成になっている。Bun を上げる際は両方を同時に更新する。
 FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 AS base
 WORKDIR /app
