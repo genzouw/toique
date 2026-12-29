@@ -22,12 +22,9 @@ gcloud config set project <GCP_PROJECT_ID>
 
 # Artifact Registry への Docker push を許可
 gcloud auth configure-docker asia-northeast1-docker.pkg.dev --quiet
-
-# Cloudflare API トークン (フロントデプロイ用)
-# https://dash.cloudflare.com/profile/api-tokens で Pages:Edit 権限のトークンを発行
-export CLOUDFLARE_API_TOKEN="..."
-export CLOUDFLARE_ACCOUNT_ID="..."
 ```
+
+Cloudflare の API トークンは、ここでは設定しない。build で実行する依存のコードにトークンを渡さないため、[③ の「Cloudflare Pages にデプロイ」](#3-cloudflare-pages-にデプロイ)で、build の後に設定する。
 
 ### 必要な権限
 
@@ -202,6 +199,8 @@ grep -oE 'connect-src [^;]*' frontend/public/_headers \
 
 ### 2. build
 
+`CLOUDFLARE_API_TOKEN` を設定していないシェルで実行する。
+
 ```bash
 (cd frontend && \
   bun install --frozen-lockfile && \
@@ -212,13 +211,32 @@ grep -oE 'connect-src [^;]*' frontend/public/_headers \
 
 ### 3. Cloudflare Pages にデプロイ
 
+`wrangler` は、CI と同じく `frontend/deploy/` の依存 (`frontend/deploy/bun.lock`) から実行する。`frontend/` で実行すると、build 用の依存と同じ `node_modules` にある `wrangler` にトークンを渡すことになる。
+
+まず `frontend/deploy/` に依存を入れ、build の成果物と `functions/` を複製する。`wrangler pages deploy` は、実行ディレクトリの `functions/` だけを Pages Functions としてアップロードする。
+
 ```bash
-(cd frontend && \
-  bunx wrangler pages deploy dist \
+(cd frontend/deploy && \
+  bun install --frozen-lockfile && \
+  rm -rf dist functions && \
+  cp -R ../dist dist && \
+  cp -R ../functions functions)
+```
+
+次に、トークンを設定してデプロイする。トークンは <https://dash.cloudflare.com/profile/api-tokens> で、Pages:Edit 権限を付けて発行する。
+
+```bash
+export CLOUDFLARE_API_TOKEN="..."
+export CLOUDFLARE_ACCOUNT_ID="..."
+
+(cd frontend/deploy && \
+  bun run wrangler pages deploy dist \
     --project-name=<CLOUDFLARE_PAGES_PROJECT_NAME> \
     --commit-dirty=true \
     --commit-hash="$SHA" \
     --commit-message="Manual deploy $SHA")
+
+unset CLOUDFLARE_API_TOKEN
 ```
 
 ## 実行順序の推奨
