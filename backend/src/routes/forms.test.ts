@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import db from '../db.js';
 import { forms, lineChannels, tenants } from '../schema.js';
@@ -58,6 +58,7 @@ async function storedForm() {
       name: forms.name,
       status: forms.status,
       schema: forms.schema,
+      version: forms.version,
     })
     .from(forms)
     .where(eq(forms.id, formId));
@@ -103,7 +104,7 @@ describe('検証を通らないスキーマが保存済みのフォームの PAT
   it('同じ内容のスキーマを添えた状態の変更は受け付ける', async () => {
     const res = await patch({ status: 'archived', schema: invalidSchema });
     expect(res.status).toBe(200);
-    expect(await storedForm()).toEqual({
+    expect(await storedForm()).toMatchObject({
       name: 'f',
       status: 'archived',
       schema: invalidSchema,
@@ -122,7 +123,7 @@ describe('検証を通らないスキーマが保存済みのフォームの PAT
       },
     });
     expect(res.status).toBe(400);
-    expect(await storedForm()).toEqual({
+    expect(await storedForm()).toMatchObject({
       name: 'f',
       status: 'published',
       schema: invalidSchema,
@@ -169,7 +170,7 @@ describe('検証を通らないスキーマが保存済みのフォームの PAT
       .where(eq(forms.id, formId));
     const res = await patch({ status: 'published' });
     expect(res.status).toBe(200);
-    expect(await storedForm()).toEqual({
+    expect(await storedForm()).toMatchObject({
       name: 'f',
       status: 'published',
       schema: validSchema,
@@ -183,10 +184,98 @@ describe('検証を通らないスキーマが保存済みのフォームの PAT
       schema: invalidSchema,
     });
     expect(res.status).toBe(200);
-    expect(await storedForm()).toEqual({
+    expect(await storedForm()).toMatchObject({
       name: 'renamed',
       status: 'published',
       schema: invalidSchema,
     });
+  });
+
+  it('版を添えても、不正な内容が保存済みの下書きを直しながら公開できる', async () => {
+    await setStatus('draft');
+    const fixed = {
+      ...invalidSchema,
+      steps: {
+        ...invalidSchema.steps,
+        note: { type: 'text', prompt: '質問', field: 'note', next: 'complete' },
+      },
+    };
+    const res = await patch({
+      status: 'published',
+      schema: fixed,
+      version: 1,
+    });
+    expect(res.status).toBe(200);
+    expect(await storedForm()).toMatchObject({
+      status: 'published',
+      schema: fixed,
+      version: 2,
+    });
+  });
+
+  it('古い版を添えた保存は 409 で弾き、先に保存した内容を残す', async () => {
+    const newer = {
+      ...invalidSchema,
+      steps: {
+        ...invalidSchema.steps,
+        note: {
+          type: 'text',
+          prompt: '直した質問',
+          field: 'note',
+          next: 'complete',
+        },
+      },
+    };
+    const first = await patch({ schema: newer, version: 1 });
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ version: 2 });
+
+    const stale = await patch({
+      status: 'archived',
+      schema: invalidSchema,
+      version: 1,
+    });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({
+      error: expect.stringContaining('別の画面で更新されています'),
+    });
+    expect(await storedForm()).toMatchObject({
+      status: 'published',
+      schema: newer,
+      version: 2,
+    });
+  });
+
+  it('並行する保存の確定を待ってから版を比べる', async () => {
+    let pending!: Promise<Response>;
+    await db.transaction(async (tx) => {
+      await tx.update(forms).set({ version: 2 }).where(eq(forms.id, formId));
+      const [holder] = await tx.execute(sql`select pg_backend_pid() as pid`);
+      pending = Promise.resolve(patch({ name: 'g', version: 1 }));
+      // PATCH がこのトランザクションのロックを待ち始めてからコミットする。
+      // pg_stat_activity はトランザクション内では内容が固定されるため、tx の外から見る
+      await vi.waitFor(async () => {
+        const waiting = await db.execute(
+          sql`select 1 from pg_stat_activity
+              where ${holder!.pid}::int = any(pg_blocking_pids(pid))`,
+        );
+        expect(waiting).toHaveLength(1);
+      });
+    });
+
+    expect((await pending).status).toBe(409);
+    expect(await storedForm()).toMatchObject({ name: 'f', version: 2 });
+  });
+
+  it('他のテナントからの版を添えた保存は、版が違っても 404 にする', async () => {
+    const res = await patch({ name: 'g', version: 9 }, randomUUID());
+    expect(res.status).toBe(404);
+    expect(await storedForm()).toMatchObject({ name: 'f', version: 1 });
+  });
+
+  it('版を省いた保存は比較せずに受け付け、版を増やす', async () => {
+    expect((await patch({ name: 'g' })).status).toBe(200);
+    expect((await patch({ name: 'h' })).status).toBe(200);
+    expect(await storedForm()).toMatchObject({ name: 'h', version: 3 });
   });
 });

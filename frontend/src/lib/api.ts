@@ -243,6 +243,7 @@ export const api = {
       status: string;
       triggerKeyword: string | null;
       schema: Record<string, unknown>;
+      version: number;
     }>,
   ) =>
     request<Form>(`/api/v1/forms/${id}`, {

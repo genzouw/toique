@@ -1,5 +1,11 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { act, render, screen, fireEvent } from '@testing-library/react';
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useNavigate,
+  type NavigateFunction,
+} from 'react-router';
 import { describe, it, expect, vi } from 'vitest';
 import FormEdit from './FormEdit';
 import { api, ApiError } from '../lib/api';
@@ -574,6 +580,136 @@ describe('FormEdit', () => {
         expect(jsonEditor()).toHaveAccessibleDescription(expected);
         expect(JSON.parse(jsonEditor().value)).toEqual(schema);
       },
+    );
+  });
+
+  const savedForm = {
+    id: 'form-1',
+    name: '査定',
+    lineChannelId: 'ch-1',
+    status: 'draft',
+    triggerKeyword: null,
+    schema: {
+      startStep: 'done',
+      steps: { done: { type: 'end', thanks: '完了' } },
+    },
+    version: 1,
+  } as unknown as Awaited<ReturnType<typeof api.getForm>>;
+
+  it('保存の応答の版を次の保存で送り、409 では API の文言を表示して入力を残す', async () => {
+    vi.mocked(api.updateForm).mockReset();
+    vi.mocked(api.updateForm)
+      .mockResolvedValueOnce({ ...savedForm, version: 2 })
+      .mockRejectedValueOnce(
+        new ApiError(409, JSON.stringify({ error: '別の画面で更新' })),
+      );
+    vi.mocked(api.getForm).mockResolvedValueOnce(savedForm);
+    render(
+      <MemoryRouter initialEntries={['/forms/form-1']}>
+        <Routes>
+          <Route path="/forms/:id" element={<FormEdit />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const save = await screen.findByRole('button', { name: '保存' });
+
+    fireEvent.click(save);
+    await vi.waitFor(() => expect(save).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('表示名'), {
+      target: { value: '査定 2' },
+    });
+    fireEvent.click(save);
+
+    expect(await screen.findByText('別の画面で更新')).toBeInTheDocument();
+    expect(screen.getByLabelText('表示名')).toHaveValue('査定 2');
+    expect(
+      vi.mocked(api.updateForm).mock.calls.map(([, input]) => input.version),
+    ).toEqual([1, 2]);
+  });
+
+  /** テストから画面を移動できるように、編集画面の横で navigate を取り出して描画する */
+  function renderWithNavigate(path: string) {
+    let navigate!: NavigateFunction;
+    function CaptureNavigate() {
+      navigate = useNavigate();
+      return null;
+    }
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <CaptureNavigate />
+        <Routes>
+          <Route path="/forms/:id" element={<FormEdit />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    return (to: string) => act(async () => void (await navigate(to)));
+  }
+
+  const otherForm = { ...savedForm, id: 'form-2', name: '別', version: 7 };
+
+  it('新規作成の直後は読み込み終わるまで保存できず、別のフォームから戻っても取得し直す', async () => {
+    vi.mocked(api.updateForm).mockReset();
+    vi.mocked(api.updateForm).mockResolvedValue({ ...savedForm, version: 2 });
+    vi.mocked(api.listChannels).mockResolvedValue([
+      { id: 'ch-1', displayName: 'チャネル1' },
+    ] as Awaited<ReturnType<typeof api.listChannels>>);
+    vi.mocked(api.createForm).mockResolvedValueOnce(savedForm);
+    let resolveCreated!: (f: typeof savedForm) => void;
+    vi.mocked(api.getForm).mockReset();
+    vi.mocked(api.getForm)
+      .mockReturnValueOnce(new Promise((r) => (resolveCreated = r)))
+      .mockResolvedValueOnce(otherForm)
+      .mockResolvedValueOnce(savedForm);
+    const go = renderWithNavigate('/forms/new');
+    await screen.findByText('新規フォーム');
+    fireEvent.change(screen.getByLabelText('表示名'), {
+      target: { value: '査定' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    // 再取得の反映が保存より後になると版が戻るため、反映までは保存させない
+    await screen.findByText('読み込み中…');
+    expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
+    await act(async () => resolveCreated(savedForm));
+
+    await go('/forms/form-2');
+    expect(await screen.findByLabelText('表示名')).toHaveValue('別');
+    await go('/forms/form-1');
+    expect(await screen.findByLabelText('表示名')).toHaveValue('査定');
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await vi.waitFor(() =>
+      expect(api.updateForm).toHaveBeenCalledWith(
+        'form-1',
+        expect.objectContaining({ name: '査定', version: 1 }),
+      ),
+    );
+  });
+
+  it('保存中に別のフォームへ移動しても、遅れて届いた応答を移動先に反映しない', async () => {
+    vi.mocked(api.getForm).mockReset();
+    vi.mocked(api.getForm)
+      .mockResolvedValueOnce(savedForm)
+      .mockResolvedValueOnce(otherForm);
+    let resolveSave!: (f: typeof savedForm) => void;
+    vi.mocked(api.updateForm).mockReset();
+    vi.mocked(api.updateForm)
+      .mockReturnValueOnce(new Promise((r) => (resolveSave = r)))
+      .mockResolvedValueOnce({ ...otherForm, version: 8 });
+    const go = renderWithNavigate('/forms/form-1');
+    fireEvent.click(await screen.findByRole('button', { name: '保存' }));
+
+    await go('/forms/form-2');
+    await screen.findByRole('heading', { name: '別' });
+    await act(async () => resolveSave({ ...savedForm, version: 2 }));
+    expect(screen.getByRole('heading', { name: '別' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await vi.waitFor(() =>
+      expect(api.updateForm).toHaveBeenLastCalledWith(
+        'form-2',
+        expect.objectContaining({ version: 7 }),
+      ),
     );
   });
 });
