@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import db from '../db.js';
 import { FORM_STATUSES, forms, lineChannels } from '../schema.js';
 import { checkQuota } from '../lib/quota.js';
@@ -27,6 +28,9 @@ const formPatchBody = z.object({
   status: z.enum(FORM_STATUSES).optional(),
   triggerKeyword: z.string().nullable().optional(),
   schema: z.unknown().optional(),
+  // 編集画面が読み込んだ時点の版。保存済みの版と違えば 409 で拒否する。
+  // 版を送らない画面からの保存も受け付けるため省略できる（その場合は比較しない）
+  version: z.number().int().positive().optional(),
 });
 
 // GET /:id・POST・PATCH が返す列。テーブルに足した列は、ここに書くまでレスポンスに含まれない。
@@ -156,8 +160,9 @@ const app = new Hono()
     const id = c.req.param('id');
     const body = c.req.valid('json');
 
-    const update: Partial<typeof forms.$inferInsert> = {
+    const update: PgUpdateSetSource<typeof forms> = {
       updatedAt: new Date(),
+      version: sql`${forms.version} + 1`,
     };
     if (body.name !== undefined) update.name = body.name;
     if (body.status !== undefined) update.status = body.status;
@@ -167,20 +172,37 @@ const app = new Hono()
       body.schema === undefined ? null : validateSchema(body.schema);
     if (body.schema !== undefined && !schemaError) update.schema = body.schema;
 
-    // 現在の状態を読んで判定してから書き込むまでに、並行した更新で状態が変わらないように行をロックする
+    // 現在の状態や版を読んで判定してから書き込むまでに、並行した更新で変わらないように行をロックする
     return db.transaction(async (tx) => {
       const where = and(eq(forms.id, id), eq(forms.tenantId, tenant.id));
       const publishesStored =
         body.status === 'published' && body.schema === undefined;
 
-      if (schemaError || publishesStored) {
+      const needsRejectionCheck = !!schemaError || publishesStored;
+      if (body.version !== undefined || needsRejectionCheck) {
         const [row] = await tx
-          .select({ schema: forms.schema, status: forms.status })
+          .select({
+            schema: forms.schema,
+            status: forms.status,
+            version: forms.version,
+          })
           .from(forms)
           .where(where)
           .for('update');
-        const rejection = rejectionFor(row, body, schemaError);
-        if (rejection) return c.text(rejection, 400);
+        if (row && body.version !== undefined && row.version !== body.version) {
+          return c.json(
+            {
+              error:
+                'このフォームは別の画面で更新されています。編集中の内容を控えてから、画面を読み込み直してください。',
+            },
+            409,
+          );
+        }
+        // 版の比較のためだけに読んだ場合は呼ばない。保存済みの不正な内容を直しながら公開できなくなる
+        if (needsRejectionCheck) {
+          const rejection = rejectionFor(row, body, schemaError);
+          if (rejection) return c.text(rejection, 400);
+        }
       }
 
       const [updated] = await tx
