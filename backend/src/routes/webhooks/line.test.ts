@@ -159,6 +159,18 @@ describe('Line Webhook Route', () => {
     );
   });
 
+  it('未知の type のイベントの失敗は、処理名を unknown にまとめる', async () => {
+    const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    handleLineEventMock.mockRejectedValueOnce(new Error('handler failed'));
+
+    await postEvents([{ replyToken: 'token-1', type: 'x1' }]);
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[line-webhook] event handling failed',
+      { operation: 'line-webhook/unknown', err: expect.any(Error) },
+    );
+  });
+
   it('skips a redelivered event, logs it, and handles the rest', async () => {
     const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
 

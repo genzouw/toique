@@ -3,7 +3,10 @@ import { z } from 'zod';
 import { lineSignature } from '../../middleware/line-signature.js';
 import { handleLineEvent } from '../../lib/line/event-handler.js';
 import { logger } from '../../lib/logger.js';
-import type { LineWebhookPayload } from '../../lib/line/types.js';
+import type {
+  LineWebhookEvent,
+  LineWebhookPayload,
+} from '../../lib/line/types.js';
 import type { lineChannels } from '../../schema.js';
 
 type Channel = typeof lineChannels.$inferSelect;
@@ -16,6 +19,16 @@ const lineWebhookPayloadSchema = z.object({
   destination: z.string(),
   events: z.array(lineWebhookEventSchema),
 });
+
+// 処理名に使うイベント種別。型に種別を足してここに足し忘れると、型エラーになる
+const KNOWN_EVENT_TYPES: Record<LineWebhookEvent['type'], true> = {
+  message: true,
+  postback: true,
+  follow: true,
+  unfollow: true,
+  unsend: true,
+};
+const knownEventTypes = new Set<unknown>(Object.keys(KNOWN_EVENT_TYPES));
 
 async function processEvents(
   channel: Channel,
@@ -49,8 +62,9 @@ async function processEvents(
     try {
       await handleLineEvent(channel, event);
     } catch (err) {
-      // 境界の検証は type の型を保証しない。文字列以外は変換で例外になり、後続を処理できないことがある
-      const type = typeof event.type === 'string' ? event.type : 'unknown';
+      // 境界の検証は type の型も値も保証しない。受信した値をそのまま処理名にすると、
+      // 送る側がエラーのグループを増やせる。文字列以外は変換で例外になり、後続を処理できないこともある
+      const type = knownEventTypes.has(event.type) ? event.type : 'unknown';
       logger.error('[line-webhook] event handling failed', {
         operation: `line-webhook/${type}`,
         err,
