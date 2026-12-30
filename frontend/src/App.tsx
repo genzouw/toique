@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, useLocation } from 'react-router';
 import { useEffect } from 'react';
 import Layout from './components/Layout';
 import AdminLayout from './components/AdminLayout';
+import RenderErrorBoundary from './components/RenderErrorBoundary';
 import AuthGuard from './components/AuthGuard';
 import OperatorGuard from './components/OperatorGuard';
 import RedirectIfAuthed from './components/RedirectIfAuthed';
@@ -126,8 +127,10 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <AppRoutes />
-    </BrowserRouter>
+    <RenderErrorBoundary>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </RenderErrorBoundary>
   );
 }

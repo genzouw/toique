@@ -36,7 +36,8 @@ export default function LoadingButton({
           aria-hidden="true"
         />
       )}
-      {children}
+      {/* 翻訳機能が文言を置き換えても、アイコンの挿入位置が失われないように要素で包む */}
+      <span>{children}</span>
     </button>
   );
 }

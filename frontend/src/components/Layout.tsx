@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useNavigate, Link } from 'react-router';
+import { NavLink, Outlet, useNavigate, Link, useLocation } from 'react-router';
 import { useEffect, useState } from 'react';
 import {
   MessageSquare,
@@ -19,6 +19,7 @@ import { api, type UsageResponse } from '../lib/api';
 import { getAdminAuth } from '../lib/admin-auth';
 import { useMobileSidebar } from '../hooks/useMobileSidebar';
 import { MobileHeader, SidebarOverlay, SidebarPanel } from './MobileSidebar';
+import RenderErrorBoundary from './RenderErrorBoundary';
 
 const navItems = [
   { to: '/dashboard', label: 'ダッシュボード', icon: LayoutDashboard },
@@ -44,6 +45,7 @@ function evaluateBanner(usage: UsageResponse | null): BannerLevel {
 }
 
 export default function Layout() {
+  const { pathname } = useLocation();
   const { data: session } = useSession();
   const navigate = useNavigate();
   const [bannerLevel, setBannerLevel] = useState<BannerLevel>('none');
@@ -207,7 +209,9 @@ export default function Layout() {
             </button>
           </div>
         )}
-        <Outlet />
+        <RenderErrorBoundary resetKey={pathname}>
+          <Outlet />
+        </RenderErrorBoundary>
       </main>
     </div>
   );
