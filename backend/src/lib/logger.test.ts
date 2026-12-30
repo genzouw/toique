@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
 import { APIError } from 'better-auth/api';
@@ -32,6 +32,12 @@ function queryErrorWithSecrets(): DrizzleQueryError {
     cause,
   );
 }
+
+// 本番の DB の失敗と同じく、ライブラリと内部のフレームだけを持たせる
+const LIBRARY_FRAMES = [
+  '    at queryWithCache (/app/node_modules/drizzle-orm/pg-core/session.js:41:15)',
+  '    at processTicksAndRejections (native:7:39)',
+].join('\n');
 
 describe('logger', () => {
   afterEach(() => {
@@ -181,5 +187,159 @@ describe('logger', () => {
     const output = printed(spy);
     expect(output).not.toContain(CREDENTIAL);
     expect(output).toContain('[Circular]');
+  });
+});
+
+describe('logger on Cloud Run', () => {
+  beforeEach(() => {
+    vi.stubEnv('K_SERVICE', 'toique-backend');
+    vi.stubEnv('K_REVISION', 'toique-backend-1');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  // 出力が 1 行の JSON であることを確かめて、中身を返す
+  function logged(
+    level: 'info' | 'warn' | 'error' | 'debug',
+    ...args: unknown[]
+  ): Record<string, unknown> {
+    const spy = vi.spyOn(console, level).mockImplementation(() => {});
+    logger[level](...args);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]).toHaveLength(1);
+    const line = spy.mock.calls[0]![0] as string;
+    expect(line).not.toContain('\n');
+    return JSON.parse(line) as Record<string, unknown>;
+  }
+
+  it.each([
+    ['info', 'INFO'],
+    ['warn', 'WARNING'],
+    ['debug', 'DEBUG'],
+  ] as const)('writes %s as one line of JSON', (level, severity) => {
+    // Error Reporting が読むフィールドは error にだけ付ける
+    expect(logged(level, 'hello\nworld', { a: 1 })).toEqual({
+      severity,
+      message: 'hello\nworld',
+      args: [{ a: 1 }],
+    });
+  });
+
+  it.each([
+    ['as an argument', (err: Error) => err],
+    ['as err', (err: Error) => ({ operation: 'op', err })],
+  ])('puts the stack trace of an app error passed %s', (_, wrap) => {
+    const err = new TypeError('boom');
+    err.stack = `TypeError: boom\n    at handleLineEvent (/app/dist/lib/line/event-handler.js:120:11)\n${LIBRARY_FRAMES}`;
+
+    const entry = logged('error', 'failure', wrap(err));
+
+    expect(entry).toMatchObject({
+      severity: 'ERROR',
+      message: 'failure',
+      serviceContext: {
+        service: 'toique-backend',
+        version: 'toique-backend-1',
+      },
+      stack_trace: err.stack,
+    });
+    expect(entry).not.toHaveProperty('@type');
+    expect(entry).not.toHaveProperty('context');
+  });
+
+  it.each([
+    '    at /app/dist/index.js:1:2',
+    '    at async handler (file:///app/dist/index.js:1:2)',
+  ])('treats %j as an app frame', (frame) => {
+    const err = new Error('boom');
+    err.stack = `Error: boom\n${LIBRARY_FRAMES}\n${frame}`;
+    expect(logged('error', 'failure', err)).toHaveProperty('stack_trace');
+  });
+
+  it('groups an error without app frames by operation and cause', () => {
+    const err = queryErrorWithSecrets();
+    err.stack = `Error: ${err.message}\n${LIBRARY_FRAMES}`;
+
+    const entry = logged('error', 'failure', { operation: 'op', err });
+
+    expect(entry).toMatchObject({
+      '@type':
+        'type.googleapis.com/google.devtools.clouderrorreporting.v1beta1.ReportedErrorEvent',
+      serviceContext: { service: 'toique-backend' },
+      context: { reportLocation: { functionName: 'op 22P02' } },
+      // 原因を調べるためのスタックと識別子は args に残す
+      args: [
+        {
+          err: {
+            code: '22P02',
+            table_name: 'line_channels',
+            stack: expect.stringContaining('queryWithCache') as string,
+          },
+        },
+      ],
+    });
+    expect(entry).not.toHaveProperty('stack_trace');
+    const output = JSON.stringify(entry);
+    expect(output).not.toContain(CREDENTIAL);
+    expect(output).not.toContain(TOKEN);
+  });
+
+  it('does not take a line of the message for an app frame', () => {
+    const err = new Error('boom\n    at fake (/app/dist/fake.js:1:1)');
+    err.stack = `Error: ${err.message}\n${LIBRARY_FRAMES}`;
+    expect(logged('error', 'failure', err)).not.toHaveProperty('stack_trace');
+  });
+
+  it('uses the code of the cause when the error has neither code nor stack', () => {
+    const err = new Error('outer', {
+      cause: Object.assign(new Error('inner'), { code: 'ECONNREFUSED' }),
+    });
+    err.stack = undefined;
+
+    const entry = logged('error', 'failure', { operation: 'op', err });
+
+    expect(entry).toMatchObject({
+      context: { reportLocation: { functionName: 'op ECONNREFUSED' } },
+      args: [{ err: { cause: { message: 'inner', code: 'ECONNREFUSED' } } }],
+    });
+  });
+
+  it('uses the error name when no code is found', () => {
+    const err = new TypeError('boom');
+    err.stack = undefined;
+    expect(logged('error', 'failure', err)).toMatchObject({
+      context: { reportLocation: { functionName: 'unspecified TypeError' } },
+    });
+  });
+
+  it('reports a failure without an Error', () => {
+    expect(
+      logged('error', '[line-webhook] invalid payload', { issues: ['x'] }),
+    ).toMatchObject({
+      message: '[line-webhook] invalid payload',
+      '@type': expect.stringContaining('ReportedErrorEvent') as string,
+      context: { reportLocation: { functionName: 'unspecified' } },
+      args: [{ issues: ['x'] }],
+    });
+  });
+
+  it('keeps an entry whose arguments cannot be converted to JSON', () => {
+    class Node {
+      self = this;
+      name = 'cyclic-node';
+    }
+    const entry = logged('error', 'failure', new Node(), 1n);
+    expect(entry).toMatchObject({ severity: 'ERROR', message: 'failure' });
+    expect(entry.args).toContain('cyclic-node');
+    expect(logged('info', 'big', 1n)).toMatchObject({ args: ['1'] });
+  });
+
+  it('accepts a first argument that is not a string', () => {
+    const entry = logged('error', new Error('boom'));
+    expect(entry.message).toContain('boom');
+    expect(entry).toMatchObject({ args: [{ message: 'boom' }] });
   });
 });

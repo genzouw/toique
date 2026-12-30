@@ -101,6 +101,80 @@ describe('better-auth のログ出力', () => {
 
     expect(res.status).toBe(500);
     expect(output()).toContain('[auth] INTERNAL_SERVER_ERROR');
+    expect(output()).toContain("operation: 'auth /get-session'");
     expect(output()).not.toContain(TOKEN);
+  });
+
+  it.each<[string, string, RequestInit?]>([
+    ['Invalid callbackURL:', '/api/auth/verify-email?token=x&callbackURL=aaa'],
+    [
+      'Provider not found.',
+      '/api/auth/sign-in/social',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ provider: 'unknown' }),
+      },
+    ],
+    ['State not found', '/api/auth/callback/unknown'],
+    [
+      'Blocked cross-site navigation login attempt',
+      '/api/auth/sign-in/email',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'sec-fetch-site': 'cross-site',
+          'sec-fetch-mode': 'navigate',
+        },
+        body: JSON.stringify({
+          email: 'a@example.com',
+          password: 'password123', // pragma: allowlist secret
+        }),
+      },
+    ],
+    ['Delete user is disabled.', '/api/auth/delete-user/callback?token=x'],
+  ])(
+    '利用者の入力で起きる失敗は warn にする: %s',
+    async (message, path, init) => {
+      // better-auth はテスト環境で origin の検査を省くため、本番と同じく検査させる
+      const context = await auth.$context;
+      vi.spyOn(context, 'skipOriginCheck', 'get').mockReturnValue(false);
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      await app.request(path, init);
+
+      expect(printed(warn)).toContain(message);
+      expect(error).not.toHaveBeenCalled();
+    },
+  );
+
+  it('存在しない state は warn にする', async () => {
+    const context = await auth.$context;
+    vi.spyOn(
+      context.internalAdapter,
+      'findVerificationValue',
+    ).mockResolvedValue(null);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await app.request('/api/auth/callback/unknown?state=abc');
+
+    expect(printed(warn)).toContain('Failed to parse state');
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('state の確認中の DB の失敗は error のままにする', async () => {
+    const context = await auth.$context;
+    vi.spyOn(
+      context.internalAdapter,
+      'findVerificationValue',
+    ).mockRejectedValue(failingQuery());
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await app.request('/api/auth/callback/unknown?state=abc');
+
+    expect(printed(error)).toContain('Failed to parse state');
   });
 });
