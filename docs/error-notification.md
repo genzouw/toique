@@ -97,8 +97,9 @@ gcloud logging write error-notification-test \
 グループを**ミュート**（Muted）にしない。
 ミュートしたグループの失敗は、通知だけでなく Error Reporting への記録も止まる（[公式ドキュメント](https://docs.cloud.google.com/error-reporting/docs/managing-errors)）。
 
-デプロイ中の検査で起きた失敗も通知される。
-新しいリビジョンは、トラフィックを受ける前に `/health` などで検査されるためである。
+新しいリビジョンは、トラフィックを受ける前に `/health` などで検査される。
+この検査で起きた失敗のうち、アプリが `logger.error()` で記録したものは通知される。
+CORS の検査の失敗のようにアプリがログに残さないものは通知されないため、GitHub Actions の実行結果で確かめる。
 どのリビジョンで起きたかは、グループに表示されるバージョン（`K_REVISION` の値）で見分ける。
 
 ## 通知を止める
