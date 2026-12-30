@@ -24,7 +24,11 @@ export default function RenderErrorBoundary({
 
 function RenderErrorFallback() {
   return (
-    <div role="alert" className="p-8 text-center text-sm text-slate-700">
+    <div
+      role="alert"
+      data-testid="render-error-fallback"
+      className="p-8 text-center text-sm text-slate-700"
+    >
       <p>
         画面の表示中に問題が起きました。ブラウザの翻訳機能を使っている場合は、翻訳を解除してから再読み込みしてください。
       </p>

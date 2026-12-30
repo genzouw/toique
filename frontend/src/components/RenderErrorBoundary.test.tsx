@@ -47,19 +47,25 @@ describe('RenderErrorBoundary', () => {
         </MemoryRouter>,
       );
 
-      expect(screen.getByRole('alert')).toHaveTextContent('再読み込み');
+      expect(screen.getByTestId('render-error-fallback')).toHaveTextContent(
+        '再読み込み',
+      );
       expect(screen.getByRole('navigation')).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('link', { name: '別の画面へ' }));
 
       expect(await screen.findByText('別の画面')).toBeInTheDocument();
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId('render-error-fallback'),
+      ).not.toBeInTheDocument();
     },
   );
 
   it('公開ページの描画に失敗すると案内を出す', () => {
     render(<App />);
 
-    expect(screen.getByRole('alert')).toHaveTextContent('再読み込み');
+    expect(screen.getByTestId('render-error-fallback')).toHaveTextContent(
+      '再読み込み',
+    );
   });
 });
