@@ -1,4 +1,10 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+} from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Channels from './Channels';
 import { api, ApiError, type LineChannel } from '../lib/api';
@@ -61,6 +67,48 @@ describe('Channels Page', () => {
           '上のフォームから新しいLINEチャネルを登録してください。',
         ),
       ).toBeInTheDocument();
+    });
+  });
+
+  describe('copy webhook url', () => {
+    // ブラウザの翻訳機能と同じく、ボタンの文言のテキストノードを <font> に置き換える
+    const translate = (element: HTMLElement) => {
+      const text = document
+        .createTreeWalker(element, NodeFilter.SHOW_TEXT)
+        .nextNode()!;
+      const font = document.createElement('font');
+      font.textContent = 'translated';
+      text.parentNode!.replaceChild(font, text);
+    };
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    it('翻訳機能が文言を <font> に置き換えた後でも、コピー済みの表示へ切り替わって戻る', async () => {
+      vi.stubGlobal('navigator', {
+        clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+      });
+      render(<Channels />);
+      const button = await screen.findByRole('button', {
+        name: /^Test Channel 1 の Webhook URL をコピー/,
+      });
+      vi.useFakeTimers();
+
+      translate(button);
+      await act(async () => {
+        fireEvent.click(button);
+      });
+      expect(button).toHaveAccessibleName(
+        'Test Channel 1 の Webhook URL をコピー済み',
+      );
+
+      translate(button);
+      await act(() => vi.advanceTimersByTimeAsync(2000));
+      expect(button).toHaveAccessibleName(
+        /^Test Channel 1 の Webhook URL をコピー: /,
+      );
     });
   });
 

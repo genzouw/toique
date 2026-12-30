@@ -1,10 +1,11 @@
-import { NavLink, Outlet, useNavigate } from 'react-router';
+import { NavLink, Outlet, useNavigate, useLocation } from 'react-router';
 import { LogOut, Inbox, Shield, Users } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { clearAdminAuth } from '../lib/admin-auth';
 import { ICON_SIZE } from '../lib/icon-size';
 import { useMobileSidebar } from '../hooks/useMobileSidebar';
 import { MobileHeader, SidebarOverlay, SidebarPanel } from './MobileSidebar';
+import RenderErrorBoundary from './RenderErrorBoundary';
 
 const navItems = [
   { to: '/admin/contacts', label: 'システム問い合わせ', icon: Inbox },
@@ -16,6 +17,7 @@ const navItems = [
  * URL プレフィックス /admin 配下で使われ、契約者向け管理画面とは視覚的に区別する。
  */
 export default function AdminLayout() {
+  const { pathname } = useLocation();
   const navigate = useNavigate();
   const { isSidebarOpen, openSidebar, closeSidebar } = useMobileSidebar();
 
@@ -114,7 +116,9 @@ export default function AdminLayout() {
         tabIndex={-1}
         className="flex-1 overflow-auto p-4 md:p-8 outline-hidden"
       >
-        <Outlet />
+        <RenderErrorBoundary resetKey={pathname}>
+          <Outlet />
+        </RenderErrorBoundary>
       </main>
     </div>
   );

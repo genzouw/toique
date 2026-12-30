@@ -289,12 +289,12 @@ const ChannelRow = memo(function ChannelRow({
             {isCopied ? (
               <>
                 <Check size={ICON_SIZE.xs} aria-hidden="true" />
-                コピー済み
+                <span>コピー済み</span>
               </>
             ) : (
               <>
                 <Copy size={ICON_SIZE.xs} aria-hidden="true" />
-                コピー
+                <span>コピー</span>
               </>
             )}
           </button>

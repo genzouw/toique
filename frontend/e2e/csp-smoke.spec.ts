@@ -75,6 +75,8 @@ for (const path of PUBLIC_ROUTES) {
       pageErrors.map((e) => e.message),
       `unhandled page errors on ${path}`,
     ).toEqual([]);
+    // エラーバウンダリが受け止めた描画中の例外は pageerror に出ないため、案内の有無で検出する
+    await expect(page.getByTestId('render-error-fallback')).toHaveCount(0);
     expect(
       cspReportRequests,
       `CSP report requests fired on ${path}:\n${cspReportRequests.join('\n')}`,
