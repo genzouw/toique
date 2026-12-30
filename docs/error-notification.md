@@ -85,6 +85,11 @@ gcloud logging write error-notification-test \
 
 ## 通知が届いた後は、対応を終えたグループを解決済みにする
 
+前提: 対応する人に、対象のプロジェクトの次のロールがあること。
+
+- `roles/errorreporting.user`（グループの確認と、解決済みへの変更）
+- `roles/logging.viewer`（ログの閲覧）
+
 1. [Error Reporting](https://console.cloud.google.com/errors) で、通知されたグループを開く。
 2. グループのログを Cloud Logging で開き、`jsonPayload.args` で例外の内容を確かめる。DB の失敗のスタックトレースも、ここに残る。
 3. 原因を直してデプロイした後、グループを**解決済み**にする。**未解決**のままにすると、再発しても通知されない。
