@@ -10,6 +10,7 @@ on:
       - '**/*.sh'
       - '.husky/**'
       - 'infra/bin/cdktf'
+      - '.github/actions/**'
       - '.github/workflows/shellcheck.yml'
   pull_request:
     branches: [main, master]
@@ -17,6 +18,7 @@ on:
       - '**/*.sh'
       - '.husky/**'
       - 'infra/bin/cdktf'
+      - '.github/actions/**'
       - '.github/workflows/shellcheck.yml'
 
 concurrency:
