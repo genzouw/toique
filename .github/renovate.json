@@ -477,6 +477,31 @@
     },
     {
       "description": [
+        "backup/ の更新は自動マージしない。",
+        "CODEOWNERS で人のマージ待ちにしているパス (genzouw/dotfiles#2475) だが、automerge が有効だと、",
+        "承認と必須チェックがそろった時点で GitHub のオートマージが人を待たずにマージする。",
+        "上の automerge のルールより後に置き、そちらを上書きする。"
+      ],
+      "matchFileNames": [
+        "backup/**"
+      ],
+      "automerge": false
+    },
+    {
+      "description": [
+        "人のマージを待つ PR を、main が進むたびに rebase しない。head が変わると、再レビューと通知が繰り返される (genzouw/dotfiles#2465)。",
+        "automerging は、自動マージする PR だけを main に追従させ、それ以外は rebase しない値。",
+        "rebaseWhen は PR の先頭の更新の値だけが使われるため、デプロイのファイルに絞らず、同じ PR に入る更新の値をそろえる。",
+        "自動マージしない PR は、コンフリクトしても Renovate が自分では直さない。PR 本文の rebase/retry にチェックを入れて作り直させる。"
+      ],
+      "matchManagers": [
+        "github-actions",
+        "dockerfile"
+      ],
+      "rebaseWhen": "automerging"
+    },
+    {
+      "description": [
         "本番デプロイ (deploy.yml) で認証情報を受け取るコマンドが読み込む npm パッケージの更新は自動マージしない (#1334)。",
         "drizzle-kit migrate は本番の DATABASE_URL を受け取り、drizzle-orm・postgres・esbuild を読み込む。",
         "Cloudflare のデプロイ用トークンを受け取る wrangler は、frontend/deploy の依存だけを読み込むため、下の frontend/deploy/** のルールで扱う (#1350)。",
