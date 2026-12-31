@@ -204,12 +204,12 @@ grep -oE 'connect-src [^;]*' frontend/public/_headers \
 
 `CLOUDFLARE_API_TOKEN` を設定していないシェルで実行する。`build` は型を検査しないため、先に `typecheck` を実行する。`typecheck` は backend のルート定義から API の型を生成するので、backend の依存も要る。
 
-特商法表記の事業者情報 (`VITE_COMPANY_NAME`・`VITE_REPRESENTATIVE_NAME`・`VITE_CONTACT_EMAIL`) は、GitHub Actions Variables の同名の値に合わせて `export` する。
+特商法表記の事業者情報 (`VITE_COMPANY_NAME`・`VITE_REPRESENTATIVE_NAME`・`VITE_CONTACT_EMAIL`) は、GitHub Actions Variables の同名の値に合わせて `export` する。次の例の `""` の中に値を入れてから実行する。
 
 ```bash
-export VITE_COMPANY_NAME="<事業者名>"
-export VITE_REPRESENTATIVE_NAME="<代表者名>"
-export VITE_CONTACT_EMAIL="<連絡先メールアドレス>"
+export VITE_COMPANY_NAME=""
+export VITE_REPRESENTATIVE_NAME=""
+export VITE_CONTACT_EMAIL=""
 ```
 
 次のコマンドは、3 つのいずれかが未設定か空白だけの場合、build の前に `NG` を出力して止まる。`NG` が出たときは、次の「3. Cloudflare Pages にデプロイ」へ進まない。
