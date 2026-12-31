@@ -190,6 +190,36 @@ describe('リクエストボディの検証', () => {
     expect(await res.text()).toBe('category is invalid');
   });
 
+  it.each([
+    ['name', '', 'name is invalid'],
+    ['name', 'a'.repeat(101), 'name is invalid'],
+    ['email', 'not-an-email', 'email is invalid'],
+    ['email', `${'a'.repeat(189)}@example.com`, 'email is invalid'],
+    ['subject', '', 'subject is invalid'],
+    ['subject', 'a'.repeat(201), 'subject is invalid'],
+    ['body', '', 'body is invalid'],
+    ['body', 'a'.repeat(5001), 'body is invalid'],
+    ['url', 'a'.repeat(501), 'url is invalid'],
+  ])(
+    'POST /contact は不正な %s (%j) を 400 で弾く',
+    async (key, value, message) => {
+      const valid = {
+        name: 'n',
+        email: 'n@example.com',
+        category: 'bug',
+        subject: 's',
+        body: 'b',
+      };
+      const res = await send(
+        'POST',
+        '/contact',
+        JSON.stringify({ ...valid, [key]: value }),
+      );
+      expect(res.status).toBe(400);
+      expect(await res.text()).toBe(message);
+    },
+  );
+
   it('PATCH /admin/contacts/:id は許可値以外の status を 400 で弾く', async () => {
     const res = await send(
       'PATCH',
