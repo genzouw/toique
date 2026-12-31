@@ -4,9 +4,8 @@ import db from '../db.js';
 import { tenants } from '../schema.js';
 import { getTenantUsage } from '../lib/quota.js';
 
-const app = new Hono();
-
-app.get('/', async (c) => {
+// メソッドチェーンで定義する。frontend と共有する型（src/rpc-types.ts）を導くため。
+const app = new Hono().get('/', async (c) => {
   const tenant = c.get('tenant');
   const [usage, [t]] = await Promise.all([
     getTenantUsage(tenant.id, tenant.plan, { unlimited: tenant.unlimited }),
@@ -23,3 +22,4 @@ app.get('/', async (c) => {
 });
 
 export default app;
+export type UsageRoute = typeof app;

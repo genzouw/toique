@@ -1,7 +1,30 @@
 import { API_BASE_URL } from './api-base-url';
 import { getAdminAuth } from './admin-auth';
 // typecheck が backend のルート定義から生成する型。型だけを読むので、build とテストには要らない。
-import type { FormListItem } from '../../../backend/rpc-types/rpc-types.js';
+import type {
+  AdminMe,
+  AdminUserDetail,
+  AdminUserListItem,
+  CheckoutSession,
+  ContactDetail,
+  ContactListItem,
+  ContactSubmitResult,
+  CreatedForm,
+  CreatedLineChannel,
+  CreatedTenant,
+  Form,
+  FormListItem,
+  InboundMessageListItem,
+  LineChannel,
+  MessageCount,
+  OnboardingStatus,
+  PortalSession,
+  Submission,
+  UpdatedContact,
+  UpdatedForm,
+  UpdatedLineChannel,
+  UsageResponse,
+} from '../../../backend/rpc-types/rpc-types.js';
 
 /**
  * API が 2xx 以外を返したときの例外。message は従来どおり `API error: <status> <本文>` とし、
@@ -63,107 +86,24 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
-export type LineChannel = {
-  id: string;
-  tenantId: string;
-  channelId: string;
-  displayName: string;
-  isActive: boolean;
-  createdAt: string;
-};
-
-export type InboundMessage = {
-  id: string;
-  lineChannelId: string;
-  lineUserId: string | null;
-  eventType: string;
-  messageType: string | null;
-  text: string | null;
-  rawEvent?: Record<string, unknown>; // Optional in list endpoints
-  receivedAt: string;
-  unsentAt: string | null;
-};
-
-export type InboundMessageListItem = Omit<InboundMessage, 'rawEvent'>;
-
-export type OnboardingStatus = {
-  user: { id: string; email: string; name: string };
-  tenant: {
-    id: string;
-    name: string;
-    plan: string;
-    role: string;
-  } | null;
-};
-
-export type Form = {
-  id: string;
-  tenantId: string;
-  lineChannelId: string;
-  name: string;
-  status: 'draft' | 'published' | 'archived';
-  triggerKeyword: string | null;
-  schema?: Record<string, unknown>; // Optional in list endpoints
-  version: number;
-  createdAt: string;
-  updatedAt: string;
-};
-
-export type { FormListItem };
-
-export type Submission = {
-  id: string;
-  tenantId: string;
-  formId: string;
-  lineUserId: string;
-  answers: Record<string, unknown>;
-  status: 'new' | 'in_review' | 'done';
-  submittedAt: string;
+export type {
+  AdminUserDetail,
+  AdminUserListItem,
+  ContactDetail,
+  ContactListItem,
+  Form,
+  FormListItem,
+  InboundMessageListItem,
+  LineChannel,
+  OnboardingStatus,
+  Submission,
+  UsageResponse,
 };
 
 export type ContactCategory =
   'bug' | 'feature' | 'pricing' | 'consultation' | 'other';
 
 export type ContactStatus = 'new' | 'in_review' | 'done';
-
-export type ContactListItem = {
-  id: string;
-  userId: string | null;
-  tenantId: string | null;
-  tenantName: string | null;
-  name: string;
-  email: string;
-  category: ContactCategory;
-  subject: string;
-  status: ContactStatus;
-  createdAt: string;
-};
-
-export type ContactDetail = ContactListItem & {
-  body: string;
-  url: string | null;
-  userAgent: string | null;
-  ipAddress: string | null;
-  updatedAt: string;
-};
-
-export type AdminUserListItem = {
-  id: string;
-  name: string;
-  email: string;
-  emailVerified: boolean;
-  createdAt: string;
-  tenantId: string | null;
-  tenantName: string | null;
-  tenantPlan: string | null;
-  tenantRole: string | null;
-};
-
-export type AdminUserDetail = AdminUserListItem & {
-  image: string | null;
-  updatedAt: string;
-  tenantCreatedAt: string | null;
-};
 
 export type ContactSubmitInput = {
   name: string;
@@ -176,27 +116,14 @@ export type ContactSubmitInput = {
   website?: string;
 };
 
-export type ResourceUsage = { current: number; limit: number };
-
-export type UsageResponse = {
-  plan: string;
-  /** Stripe の契約が残っているか (未払いで free に戻ったテナントも true) */
-  hasSubscription: boolean;
-  usage: {
-    lineChannels: ResourceUsage;
-    forms: ResourceUsage;
-    submissionsPerMonth: ResourceUsage;
-  };
-};
+export type ResourceUsage = UsageResponse['usage']['forms'];
 
 let usagePromise: Promise<UsageResponse> | null = null;
 
 export const api = {
   getOnboardingStatus: () => request<OnboardingStatus>('/api/v1/onboarding/me'),
   createTenant: (tenantName: string) =>
-    request<{
-      tenant: { id: string; name: string; plan: string; role: string };
-    }>('/api/v1/onboarding', {
+    request<CreatedTenant>('/api/v1/onboarding', {
       method: 'POST',
       body: JSON.stringify({ tenantName }),
     }),
@@ -207,7 +134,7 @@ export const api = {
     channelAccessToken: string;
     displayName: string;
   }) =>
-    request<LineChannel>('/api/v1/line-channels', {
+    request<CreatedLineChannel>('/api/v1/line-channels', {
       method: 'POST',
       body: JSON.stringify(input),
     }),
@@ -215,14 +142,14 @@ export const api = {
     id: string,
     input: { channelSecret?: string; channelAccessToken?: string },
   ) =>
-    request<LineChannel>(`/api/v1/line-channels/${id}`, {
+    request<UpdatedLineChannel>(`/api/v1/line-channels/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
     }),
   deleteChannel: (id: string) =>
     request<void>(`/api/v1/line-channels/${id}`, { method: 'DELETE' }),
   listMessages: () => request<InboundMessageListItem[]>('/api/v1/messages'),
-  countMessages: () => request<{ count: number }>('/api/v1/messages/count'),
+  countMessages: () => request<MessageCount>('/api/v1/messages/count'),
   listForms: () => request<FormListItem[]>('/api/v1/forms'),
   getForm: (id: string) => request<Form>(`/api/v1/forms/${id}`),
   createForm: (input: {
@@ -232,7 +159,7 @@ export const api = {
     triggerKeyword?: string | null;
     schema: Record<string, unknown>;
   }) =>
-    request<Form>('/api/v1/forms', {
+    request<CreatedForm>('/api/v1/forms', {
       method: 'POST',
       body: JSON.stringify(input),
     }),
@@ -246,7 +173,7 @@ export const api = {
       version: number;
     }>,
   ) =>
-    request<Form>(`/api/v1/forms/${id}`, {
+    request<UpdatedForm>(`/api/v1/forms/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
     }),
@@ -270,20 +197,17 @@ export const api = {
     return usagePromise;
   },
   createCheckout: () =>
-    request<{ url: string }>('/api/v1/billing/checkout', { method: 'POST' }),
+    request<CheckoutSession>('/api/v1/billing/checkout', { method: 'POST' }),
   createPortalSession: () =>
-    request<{ url: string }>('/api/v1/billing/portal', { method: 'POST' }),
+    request<PortalSession>('/api/v1/billing/portal', { method: 'POST' }),
   exportSubmissionsUrl: (formId: string) =>
     `${API_BASE_URL}/api/v1/submissions/export?formId=${encodeURIComponent(formId)}`,
   submitContact: (input: ContactSubmitInput) =>
-    request<{ ok: true; id: string }>('/api/v1/contact', {
+    request<ContactSubmitResult>('/api/v1/contact', {
       method: 'POST',
       body: JSON.stringify(input),
     }),
-  getAdminMe: () =>
-    request<{ user: { id: string; email: string; name: string } }>(
-      '/api/v1/admin/me',
-    ),
+  getAdminMe: () => request<AdminMe>('/api/v1/admin/me'),
   listAdminUsers: () => request<AdminUserListItem[]>('/api/v1/admin/users'),
   getAdminUser: (id: string) =>
     request<AdminUserDetail>(`/api/v1/admin/users/${id}`),
@@ -291,7 +215,7 @@ export const api = {
   getAdminContact: (id: string) =>
     request<ContactDetail>(`/api/v1/admin/contacts/${id}`),
   updateAdminContactStatus: (id: string, status: ContactStatus) =>
-    request<ContactDetail>(`/api/v1/admin/contacts/${id}`, {
+    request<UpdatedContact>(`/api/v1/admin/contacts/${id}`, {
       method: 'PATCH',
       body: JSON.stringify({ status }),
     }),

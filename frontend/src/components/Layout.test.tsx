@@ -51,9 +51,7 @@ describe('Layout の利用上限バナー', () => {
     vi.clearAllMocks();
     setAdminAuth('YWRtaW46Y29ycmVjdHBhc3N3b3Jk');
     vi.mocked(useSession).mockReturnValue(mockAuthedSession());
-    vi.mocked(api.getAdminMe).mockResolvedValue({
-      user: { id: 'operator', email: 'operator@example.com', name: 'Operator' },
-    });
+    vi.mocked(api.getAdminMe).mockResolvedValue({ ok: true });
   });
 
   it('上限に達していない Pro のテナントにはバナーを出さない', async () => {
@@ -95,9 +93,7 @@ describe('Layout の運営者判定', () => {
 
   it('運営者の資格情報を持ち、認証に通ったときは運営者エリアを出す', async () => {
     setAdminAuth('YWRtaW46Y29ycmVjdHBhc3N3b3Jk');
-    vi.mocked(api.getAdminMe).mockResolvedValue({
-      user: { id: '1', email: 'admin@example.com', name: 'admin' },
-    });
+    vi.mocked(api.getAdminMe).mockResolvedValue({ ok: true });
 
     renderLayout();
 

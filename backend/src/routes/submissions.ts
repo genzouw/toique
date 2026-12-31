@@ -5,111 +5,51 @@ import { forms, submissions } from '../schema.js';
 import { type FormStep, parseFormSchema } from '../lib/forms/types.js';
 import { isUuid } from '../lib/validation.js';
 
-const app = new Hono();
+type FormSchema = ReturnType<typeof parseFormSchema>;
 
-app.get('/', async (c) => {
-  const tenant = c.get('tenant');
-  const rows = await db
-    .select({
-      id: submissions.id,
-      tenantId: submissions.tenantId,
-      formId: submissions.formId,
-      lineUserId: submissions.lineUserId,
-      answers: submissions.answers,
-      status: submissions.status,
-      submittedAt: submissions.submittedAt,
-    })
-    .from(submissions)
-    .where(eq(submissions.tenantId, tenant.id))
-    .orderBy(desc(submissions.submittedAt))
-    .limit(100);
-  return c.json(rows);
-});
+function nextStepIds(step: FormStep): string[] {
+  if (step.type === 'text') return step.next ? [step.next] : [];
+  if (step.type !== 'choice') return [];
+  return (step.choices ?? []).flatMap((ch) => (ch.next ? [ch.next] : []));
+}
 
-/**
- * CSV エクスポート (フォーム指定必須)
- * GET /api/v1/submissions/export?formId=<uuid>
- *
- * ヘッダ: 受信日時 / ステータス / <form.schemaから抽出した field の順> / <回答にだけ存在するキーの昇順>
- * 項目名の変更・項目の削除で現在の schema に無くなったキーも、回答に残っていれば末尾の列に出す
- * 文字コード: UTF-8 (BOM付き) → Excel で開いても文字化けしない
- */
-app.get('/export', async (c) => {
-  const tenant = c.get('tenant');
-  const formId = c.req.query('formId');
-  if (!formId) return c.text('formId query parameter is required', 400);
-  // UUID の形でない formId は、存在しないフォームと同じ 404 にする
-  if (!isUuid(formId)) return c.text('Form not found', 404);
+// end step は field 無し
+function stepField(step: FormStep): string | undefined {
+  return step.type === 'text' || step.type === 'choice'
+    ? step.field
+    : undefined;
+}
 
-  // フォーム取得 (テナントスコープ)
-  const [form] = await db
-    .select({ name: forms.name, schema: forms.schema })
-    .from(forms)
-    .where(and(eq(forms.id, formId), eq(forms.tenantId, tenant.id)))
-    .limit(1);
-  if (!form) return c.text('Form not found', 404);
-
-  // スキーマから出現順に field を抽出 (重複除去)
-  const schema = parseFormSchema(form.schema);
-  const fieldKeySet = new Set<string>();
-  const startStep = schema.startStep;
+// スキーマから出現順に field を抽出 (重複除去)
+function collectSchemaFieldKeys(schema: FormSchema): string[] {
   const visited = new Set<string>();
-  const visitOrder: string[] = [];
+  const ordered: FormStep[] = [];
 
   // 1. startStep から next/choices[].next の順にトラバースして出現順を作る
-  const queue: string[] = [startStep];
+  const queue: string[] = [schema.startStep];
   while (queue.length > 0) {
     const stepId = queue.shift()!;
     if (visited.has(stepId)) continue;
     visited.add(stepId);
-    visitOrder.push(stepId);
     const step = schema.steps?.[stepId] as FormStep | undefined;
     if (!step) continue;
-    if (step.type === 'text') {
-      if (step.field) fieldKeySet.add(step.field);
-      if (step.next) queue.push(step.next);
-    } else if (step.type === 'choice') {
-      if (step.field) fieldKeySet.add(step.field);
-      for (const ch of step.choices ?? []) {
-        if (ch.next) queue.push(ch.next);
-      }
-    }
-    // end step は field 無し
+    ordered.push(step);
+    queue.push(...nextStepIds(step));
   }
 
   // 2. トラバース外のステップ (孤立) も最後にカバー
   for (const [stepId, step] of Object.entries(schema.steps ?? {})) {
-    if (visited.has(stepId)) continue;
-    if (step.type === 'text' || step.type === 'choice') {
-      if (step.field) fieldKeySet.add(step.field);
-    }
+    if (!visited.has(stepId)) ordered.push(step);
   }
 
-  const fieldKeys = Array.from(fieldKeySet);
+  const fieldKeys = ordered.map(stepField).filter((field) => !!field);
+  return Array.from(new Set(fieldKeys as string[]));
+}
 
-  // submissions 取得
-  const rows = await db
-    .select({
-      submittedAt: submissions.submittedAt,
-      status: submissions.status,
-      answers: submissions.answers,
-    })
-    .from(submissions)
-    .where(
-      and(eq(submissions.formId, formId), eq(submissions.tenantId, tenant.id)),
-    )
-    .orderBy(desc(submissions.submittedAt));
-
-  // 項目名の変更・項目の削除で schema から外れたキーも、回答にあれば列にする
-  const columnKeys = [
-    ...fieldKeys,
-    ...collectExtraAnswerKeys(
-      rows.map((row) => row.answers),
-      fieldKeys,
-    ),
-  ];
-
-  // CSV 組み立て
+function buildCsv(
+  rows: readonly { submittedAt: Date; status: string; answers: unknown }[],
+  columnKeys: readonly string[],
+): string {
   const header = ['受信日時', 'ステータス', ...columnKeys];
   const lines: string[] = [header.map(escapeCsv).join(',')];
   for (const row of rows) {
@@ -123,17 +63,91 @@ app.get('/export', async (c) => {
     }
     lines.push(values.join(','));
   }
-  const csv = '\uFEFF' + lines.join('\r\n');
+  return '\uFEFF' + lines.join('\r\n');
+}
 
-  const filename = buildFilename(form.name);
+// メソッドチェーンで定義する。frontend と共有する型（src/rpc-types.ts）を導くため。
+const app = new Hono()
+  .get('/', async (c) => {
+    const tenant = c.get('tenant');
+    const rows = await db
+      .select({
+        id: submissions.id,
+        tenantId: submissions.tenantId,
+        formId: submissions.formId,
+        lineUserId: submissions.lineUserId,
+        answers: submissions.answers,
+        status: submissions.status,
+        submittedAt: submissions.submittedAt,
+      })
+      .from(submissions)
+      .where(eq(submissions.tenantId, tenant.id))
+      .orderBy(desc(submissions.submittedAt))
+      .limit(100);
+    return c.json(rows);
+  })
 
-  c.header('Content-Type', 'text/csv; charset=utf-8');
-  c.header(
-    'Content-Disposition',
-    `attachment; filename="${asciiFallback(form.name)}.csv"; filename*=UTF-8''${filename}`,
-  );
-  return c.body(csv);
-});
+  /**
+   * CSV エクスポート (フォーム指定必須)
+   * GET /api/v1/submissions/export?formId=<uuid>
+   *
+   * ヘッダ: 受信日時 / ステータス / <form.schemaから抽出した field の順> / <回答にだけ存在するキーの昇順>
+   * 項目名の変更・項目の削除で現在の schema に無くなったキーも、回答に残っていれば末尾の列に出す
+   * 文字コード: UTF-8 (BOM付き) → Excel で開いても文字化けしない
+   */
+  .get('/export', async (c) => {
+    const tenant = c.get('tenant');
+    const formId = c.req.query('formId');
+    if (!formId) return c.text('formId query parameter is required', 400);
+    // UUID の形でない formId は、存在しないフォームと同じ 404 にする
+    if (!isUuid(formId)) return c.text('Form not found', 404);
+
+    // フォーム取得 (テナントスコープ)
+    const [form] = await db
+      .select({ name: forms.name, schema: forms.schema })
+      .from(forms)
+      .where(and(eq(forms.id, formId), eq(forms.tenantId, tenant.id)))
+      .limit(1);
+    if (!form) return c.text('Form not found', 404);
+
+    const fieldKeys = collectSchemaFieldKeys(parseFormSchema(form.schema));
+
+    // submissions 取得
+    const rows = await db
+      .select({
+        submittedAt: submissions.submittedAt,
+        status: submissions.status,
+        answers: submissions.answers,
+      })
+      .from(submissions)
+      .where(
+        and(
+          eq(submissions.formId, formId),
+          eq(submissions.tenantId, tenant.id),
+        ),
+      )
+      .orderBy(desc(submissions.submittedAt));
+
+    // 項目名の変更・項目の削除で schema から外れたキーも、回答にあれば列にする
+    const columnKeys = [
+      ...fieldKeys,
+      ...collectExtraAnswerKeys(
+        rows.map((row) => row.answers),
+        fieldKeys,
+      ),
+    ];
+
+    const csv = buildCsv(rows, columnKeys);
+
+    const filename = buildFilename(form.name);
+
+    c.header('Content-Type', 'text/csv; charset=utf-8');
+    c.header(
+      'Content-Disposition',
+      `attachment; filename="${asciiFallback(form.name)}.csv"; filename*=UTF-8''${filename}`,
+    );
+    return c.body(csv);
+  });
 
 /**
  * 回答にだけ存在するキー (現在の schema の field に無いキー) を昇順で返す。
@@ -211,3 +225,4 @@ function buildFilename(formName: string): string {
 }
 
 export default app;
+export type SubmissionsRoute = typeof app;

@@ -274,7 +274,8 @@ export const forms = pgTable(
     name: text('name').notNull(),
     status: text('status', { enum: FORM_STATUSES }).notNull().default('draft'),
     triggerKeyword: text('trigger_keyword'),
-    schema: jsonb('schema').notNull(),
+    // $type は型の宣言だけ。保存前の検証（routes/forms.ts の validateSchema）がオブジェクトであることを保証する
+    schema: jsonb('schema').$type<Record<string, unknown>>().notNull(),
     version: integer('version').notNull().default(1),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
@@ -330,7 +331,8 @@ export const submissions = pgTable(
     lineUserId: uuid('line_user_id')
       .notNull()
       .references(() => lineUsers.id, { onDelete: 'cascade' }),
-    answers: jsonb('answers').notNull(),
+    // $type は型の宣言だけ。書き込み元（lib/forms/engine.ts）がオブジェクトを保存する
+    answers: jsonb('answers').$type<Record<string, unknown>>().notNull(),
     status: text('status', { enum: SUBMISSION_STATUSES })
       .notNull()
       .default('new'),

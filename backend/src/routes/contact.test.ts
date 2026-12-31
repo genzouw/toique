@@ -68,6 +68,31 @@ describe('POST /contact の通知メール', () => {
     resetMailerCache();
   });
 
+  it('各項目が上限ちょうどの長さなら受け付ける', async () => {
+    fetchMock.mockResolvedValue(Response.json({ id: 'email-id' }));
+
+    const response = app.request('/', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        // レート制限の枠を他のテストと分ける
+        'x-forwarded-for': '192.0.2.1',
+      },
+      body: JSON.stringify({
+        name: 'a'.repeat(100),
+        email: `${'a'.repeat(188)}@example.com`,
+        category: 'other',
+        subject: 'a'.repeat(200),
+        body: 'a'.repeat(5000),
+        url: 'a'.repeat(500),
+      }),
+    });
+
+    const res = await response;
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, id: 'contact-id' });
+  });
+
   it('送信が終わるまで応答しない', async () => {
     let finishSending!: (res: Response) => void;
     fetchMock.mockReturnValue(
