@@ -491,8 +491,9 @@
       "description": [
         "人のマージを待つ PR を、main が進むたびに rebase しない。head が変わると、再レビューと通知が繰り返される (genzouw/dotfiles#2465)。",
         "automerging は、自動マージする PR だけを main に追従させ、それ以外は rebase しない値。",
-        "rebaseWhen は PR の先頭の更新の値だけが使われるため、デプロイのファイルに絞らず、同じ PR に入る更新の値をそろえる。",
-        "自動マージしない PR は、コンフリクトしても Renovate が自分では直さない。PR 本文の rebase/retry にチェックを入れて作り直させる。"
+        "rebaseWhen は PR の先頭の更新の値だけが使われるため、デプロイのファイルに絞らず manager の単位で指定し、本番デプロイのファイルか backup/ を変える PR の値をそろえる。",
+        "ほかの manager の更新が先頭になる PR (pre-commit が先頭になる trufflehog など) には効かず、既定の auto のままになる (main は最新化が必須のため追従する)。",
+        "このルールが効く PR のうち自動マージしないものは、コンフリクトしても Renovate が自分では直さない。PR 本文の rebase/retry にチェックを入れて作り直させる。"
       ],
       "matchManagers": [
         "github-actions",
