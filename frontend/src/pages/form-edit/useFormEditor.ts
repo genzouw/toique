@@ -84,9 +84,9 @@ function useFormData(
   };
 }
 
-/** 新規なら作成し、既存なら更新する */
+/** formId が null なら作成し、それ以外は更新する */
 async function saveForm(
-  id: string | undefined,
+  formId: string | null,
   form: Form | null,
   values: BasicValues,
   schema: FormSchema,
@@ -94,7 +94,7 @@ async function saveForm(
   const { name, lineChannelId, status } = values;
   const triggerKeyword = values.triggerKeyword.trim() || null;
 
-  if (!id || id === 'new') {
+  if (formId === null) {
     return api.createForm({
       name,
       lineChannelId,
@@ -105,7 +105,7 @@ async function saveForm(
   }
   // 版が分からないまま送ると、比較されずに書き込まれる
   if (!form) throw new Error('フォームを読み込み直してください');
-  return api.updateForm(id, {
+  return api.updateForm(formId, {
     name,
     status,
     triggerKeyword,
@@ -120,7 +120,9 @@ export function useFormEditor(
   loadSchema: (schema: FormSchema) => void,
   buildSchema: () => FormSchema,
 ) {
-  const isNew = !id || id === 'new';
+  // 新規フォームなら null
+  const formId = !id || id === 'new' ? null : id;
+  const isNew = formId === null;
   const navigate = useNavigate();
   const { setForm, setValues, setError, ...data } = useFormData(
     id,
@@ -137,7 +139,12 @@ export function useFormEditor(
     setError(null);
 
     try {
-      const saved = await saveForm(id, data.form, data.values, buildSchema());
+      const saved = await saveForm(
+        formId,
+        data.form,
+        data.values,
+        buildSchema(),
+      );
       if (isNew) {
         void navigate(`/forms/${saved.id}`, { replace: true });
       } else {
@@ -152,10 +159,10 @@ export function useFormEditor(
   }
 
   async function handleDelete() {
-    if (!id || isNew) return;
+    if (formId === null) return;
     if (!confirm('削除してよろしいですか？')) return;
     try {
-      await api.deleteForm(id);
+      await api.deleteForm(formId);
       void navigate('/forms', { replace: true });
     } catch (e) {
       setError((e as Error).message);
