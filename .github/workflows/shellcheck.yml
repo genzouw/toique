@@ -8,11 +8,17 @@ on:
     branches: [main, master]
     paths:
       - '**/*.sh'
+      - '.husky/**'
+      - 'infra/bin/cdktf'
+      - '.github/actions/**'
       - '.github/workflows/shellcheck.yml'
   pull_request:
     branches: [main, master]
     paths:
       - '**/*.sh'
+      - '.husky/**'
+      - 'infra/bin/cdktf'
+      - '.github/actions/**'
       - '.github/workflows/shellcheck.yml'
 
 concurrency:
@@ -24,4 +30,4 @@ permissions:
 
 jobs:
   shellcheck:
-    uses: genzouw/ci-workflows/.github/workflows/shellcheck.yml@5b020416c06f96b9bc18b231cc7439a8182d479c # v1.6.3
+    uses: genzouw/ci-workflows/.github/workflows/shellcheck.yml@38160db27aa71b6024c3b98b66a3166ccf33220c # v10.0.0
