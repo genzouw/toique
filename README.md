@@ -47,7 +47,7 @@ LINE公式アカウントを接続し、対話型フォームで問い合わせ�
 2. ブランド名入力 → ユーザーがテキスト送信
 3. 完了メッセージ + 管理画面の「問い合わせ」に記録
 
-フォームスキーマの例は `frontend/src/pages/FormEdit.tsx` の `DEFAULT_SCHEMA` を参照。
+フォームスキーマの例は `frontend/src/pages/form-edit/schema.ts` の `DEFAULT_SCHEMA` を参照。
 
 ## 管理画面
 
