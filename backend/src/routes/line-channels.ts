@@ -32,8 +32,6 @@ const lineChannelCredentialsBody = z
     },
   );
 
-const app = new Hono();
-
 const safeChannelColumns = {
   id: lineChannels.id,
   tenantId: lineChannels.tenantId,
@@ -43,75 +41,83 @@ const safeChannelColumns = {
   createdAt: lineChannels.createdAt,
 };
 
-app.get('/', async (c) => {
-  const tenant = c.get('tenant');
-  const rows = await db
-    .select(safeChannelColumns)
-    .from(lineChannels)
-    .where(eq(lineChannels.tenantId, tenant.id));
-  return c.json(rows);
-});
+// メソッドチェーンで定義する。frontend と共有する型（src/rpc-types.ts）を導くため。
+const app = new Hono()
+  .get('/', async (c) => {
+    const tenant = c.get('tenant');
+    const rows = await db
+      .select(safeChannelColumns)
+      .from(lineChannels)
+      .where(eq(lineChannels.tenantId, tenant.id));
+    return c.json(rows);
+  })
 
-app.post('/', jsonBody(lineChannelCreateBody), async (c) => {
-  const tenant = c.get('tenant');
-  const body = c.req.valid('json');
+  .post('/', jsonBody(lineChannelCreateBody), async (c) => {
+    const tenant = c.get('tenant');
+    const body = c.req.valid('json');
 
-  const quota = await checkQuota(tenant.id, tenant.plan, 'lineChannels', {
-    unlimited: tenant.unlimited,
+    const quota = await checkQuota(tenant.id, tenant.plan, 'lineChannels', {
+      unlimited: tenant.unlimited,
+    });
+    if (!quota.allowed) {
+      return c.json(
+        { error: 'LINEチャネルの登録上限に達しています', ...quota },
+        403,
+      );
+    }
+
+    // channel_id はテナントをまたいで UNIQUE（schema.ts）。登録済みなら行を作らず、0 行が返る。
+    // 対象を channel_id に限るため、それ以外の制約違反は従来どおり例外になる。
+    const [created] = await db
+      .insert(lineChannels)
+      .values({
+        tenantId: tenant.id,
+        channelId: body.channelId,
+        channelSecret: body.channelSecret,
+        channelAccessToken: body.channelAccessToken,
+        displayName: body.displayName,
+      })
+      .onConflictDoNothing({ target: lineChannels.channelId })
+      .returning(safeChannelColumns);
+    if (!created) {
+      // 自分のテナントで登録済みか、他のテナントで登録済みかは区別して返さない
+      return c.json(
+        { error: 'この LINE チャネルはすでに登録されています' },
+        409,
+      );
+    }
+
+    return c.json(created, 201);
+  })
+
+  .patch('/:id', idParam, jsonBody(lineChannelCredentialsBody), async (c) => {
+    const tenant = c.get('tenant');
+    const id = c.req.param('id');
+    const body = c.req.valid('json');
+
+    const [updated] = await db
+      .update(lineChannels)
+      .set({
+        channelSecret: body.channelSecret,
+        channelAccessToken: body.channelAccessToken,
+      })
+      .where(and(eq(lineChannels.id, id), eq(lineChannels.tenantId, tenant.id)))
+      .returning(safeChannelColumns);
+    if (!updated) return c.notFound();
+
+    return c.json(updated);
+  })
+
+  .delete('/:id', idParam, async (c) => {
+    const tenant = c.get('tenant');
+    const id = c.req.param('id');
+    await db
+      .delete(lineChannels)
+      .where(
+        and(eq(lineChannels.id, id), eq(lineChannels.tenantId, tenant.id)),
+      );
+    return c.body(null, 204);
   });
-  if (!quota.allowed) {
-    return c.json(
-      { error: 'LINEチャネルの登録上限に達しています', ...quota },
-      403,
-    );
-  }
-
-  // channel_id はテナントをまたいで UNIQUE（schema.ts）。登録済みなら行を作らず、0 行が返る。
-  // 対象を channel_id に限るため、それ以外の制約違反は従来どおり例外になる。
-  const [created] = await db
-    .insert(lineChannels)
-    .values({
-      tenantId: tenant.id,
-      channelId: body.channelId,
-      channelSecret: body.channelSecret,
-      channelAccessToken: body.channelAccessToken,
-      displayName: body.displayName,
-    })
-    .onConflictDoNothing({ target: lineChannels.channelId })
-    .returning(safeChannelColumns);
-  if (!created) {
-    // 自分のテナントで登録済みか、他のテナントで登録済みかは区別して返さない
-    return c.json({ error: 'この LINE チャネルはすでに登録されています' }, 409);
-  }
-
-  return c.json(created, 201);
-});
-
-app.patch('/:id', idParam, jsonBody(lineChannelCredentialsBody), async (c) => {
-  const tenant = c.get('tenant');
-  const id = c.req.param('id');
-  const body = c.req.valid('json');
-
-  const [updated] = await db
-    .update(lineChannels)
-    .set({
-      channelSecret: body.channelSecret,
-      channelAccessToken: body.channelAccessToken,
-    })
-    .where(and(eq(lineChannels.id, id), eq(lineChannels.tenantId, tenant.id)))
-    .returning(safeChannelColumns);
-  if (!updated) return c.notFound();
-
-  return c.json(updated);
-});
-
-app.delete('/:id', idParam, async (c) => {
-  const tenant = c.get('tenant');
-  const id = c.req.param('id');
-  await db
-    .delete(lineChannels)
-    .where(and(eq(lineChannels.id, id), eq(lineChannels.tenantId, tenant.id)));
-  return c.body(null, 204);
-});
 
 export default app;
+export type LineChannelsRoute = typeof app;

@@ -170,7 +170,8 @@ const app = new Hono()
       update.triggerKeyword = body.triggerKeyword;
     const schemaError =
       body.schema === undefined ? null : validateSchema(body.schema);
-    if (body.schema !== undefined && !schemaError) update.schema = body.schema;
+    if (body.schema !== undefined && !schemaError)
+      update.schema = body.schema as Record<string, unknown>;
 
     // 現在の状態や版を読んで判定してから書き込むまでに、並行した更新で変わらないように行をロックする
     return db.transaction(async (tx) => {
