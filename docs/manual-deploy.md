@@ -49,6 +49,9 @@ export ARTIFACT_REPO=toique
 export CLOUD_RUN_SERVICE=toique-backend
 export API_DOMAIN=<API_DOMAIN>
 export SITE_ORIGIN=<SITE_ORIGIN>
+export VITE_COMPANY_NAME=""
+export VITE_REPRESENTATIVE_NAME=""
+export VITE_CONTACT_EMAIL=""
 export SHA=$(git rev-parse HEAD)
 echo "Deploying SHA=$SHA"
 ```
@@ -56,6 +59,19 @@ echo "Deploying SHA=$SHA"
 `API_DOMAIN` は backend の API の独自ドメインで、`https://` と末尾の `/` を含めずに指定する。値は GitHub Actions Variables の `API_DOMAIN` に合わせる。未設定の場合は、`.github/workflows/deploy.yml` の `env.API_DOMAIN` の既定値を使う。
 
 `SITE_ORIGIN` は公開サイトのオリジンで、`https://` を含め、末尾の `/` は含めずに指定する。値は GitHub Actions Variables の `SITE_ORIGIN` に合わせる。未設定の場合は、`.github/workflows/deploy.yml` の `env.SITE_ORIGIN` の既定値を使う。
+
+特商法表記の事業者情報 (`VITE_COMPANY_NAME`・`VITE_REPRESENTATIVE_NAME`・`VITE_CONTACT_EMAIL`) は、GitHub Actions Variables の同名の値に合わせる。上の例の `""` の中に値を入れてから実行する。
+
+続けて次のコマンドを実行し、`OK` が出力されることを確認してから ① に進む。事業者情報の不備が ③ の build で初めて見つかると、Backend だけが新しい版になり、Frontend は古い版のまま残る。そのため `deploy.yml` と同じく、Backend のデプロイより前に検査する。
+
+```bash
+(
+  for v in VITE_COMPANY_NAME VITE_REPRESENTATIVE_NAME VITE_CONTACT_EMAIL; do
+    printenv "$v" | grep -q '[^[:space:]]' || { echo "NG: $v が未設定です" >&2; exit 1; }
+  done
+  echo OK
+)
+```
 
 ## ① Backend: Docker build → push → Cloud Run デプロイ
 
@@ -204,15 +220,9 @@ grep -oE 'connect-src [^;]*' frontend/public/_headers \
 
 `CLOUDFLARE_API_TOKEN` を設定していないシェルで実行する。`build` は型を検査しないため、先に `typecheck` を実行する。`typecheck` は backend のルート定義から API の型を生成するので、backend の依存も要る。
 
-特商法表記の事業者情報 (`VITE_COMPANY_NAME`・`VITE_REPRESENTATIVE_NAME`・`VITE_CONTACT_EMAIL`) は、GitHub Actions Variables の同名の値に合わせて `export` する。次の例の `""` の中に値を入れてから実行する。
+特商法表記の事業者情報には、[共通変数](#共通変数)で `export` した値を使う。新しいシェルで ③ を実行する場合は、先に共通変数の `export` をやり直す。
 
-```bash
-export VITE_COMPANY_NAME=""
-export VITE_REPRESENTATIVE_NAME=""
-export VITE_CONTACT_EMAIL=""
-```
-
-次のコマンドは、3 つのいずれかが未設定か空白だけの場合、build の前に `NG` を出力して止まる。`NG` が出たときは、次の「3. Cloudflare Pages にデプロイ」へ進まない。
+次のコマンドは、事業者情報の 3 変数のいずれかが未設定か空白だけの場合、build の前に `NG` を出力して止まる。`NG` が出たときは、次の「3. Cloudflare Pages にデプロイ」へ進まない。① の実行後にここで止まった場合は、値を設定して ③ の build をやり直す。① の Backend を再デプロイする必要はない。
 
 ```bash
 (
