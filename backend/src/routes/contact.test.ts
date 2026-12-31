@@ -88,7 +88,9 @@ describe('POST /contact の通知メール', () => {
       }),
     });
 
-    await expectSuccess(Promise.resolve(response));
+    const res = await response;
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, id: 'contact-id' });
   });
 
   it('送信が終わるまで応答しない', async () => {
