@@ -5,6 +5,67 @@ import { forms, submissions } from '../schema.js';
 import { type FormStep, parseFormSchema } from '../lib/forms/types.js';
 import { isUuid } from '../lib/validation.js';
 
+type FormSchema = ReturnType<typeof parseFormSchema>;
+
+function nextStepIds(step: FormStep): string[] {
+  if (step.type === 'text') return step.next ? [step.next] : [];
+  if (step.type !== 'choice') return [];
+  return (step.choices ?? []).flatMap((ch) => (ch.next ? [ch.next] : []));
+}
+
+// end step は field 無し
+function stepField(step: FormStep): string | undefined {
+  return step.type === 'text' || step.type === 'choice'
+    ? step.field
+    : undefined;
+}
+
+// スキーマから出現順に field を抽出 (重複除去)
+function collectSchemaFieldKeys(schema: FormSchema): string[] {
+  const visited = new Set<string>();
+  const ordered: FormStep[] = [];
+
+  // 1. startStep から next/choices[].next の順にトラバースして出現順を作る
+  const queue: string[] = [schema.startStep];
+  while (queue.length > 0) {
+    const stepId = queue.shift()!;
+    if (visited.has(stepId)) continue;
+    visited.add(stepId);
+    const step = schema.steps?.[stepId] as FormStep | undefined;
+    if (!step) continue;
+    ordered.push(step);
+    queue.push(...nextStepIds(step));
+  }
+
+  // 2. トラバース外のステップ (孤立) も最後にカバー
+  for (const [stepId, step] of Object.entries(schema.steps ?? {})) {
+    if (!visited.has(stepId)) ordered.push(step);
+  }
+
+  const fieldKeys = ordered.map(stepField).filter((field) => !!field);
+  return Array.from(new Set(fieldKeys as string[]));
+}
+
+function buildCsv(
+  rows: readonly { submittedAt: Date; status: string; answers: unknown }[],
+  columnKeys: readonly string[],
+): string {
+  const header = ['受信日時', 'ステータス', ...columnKeys];
+  const lines: string[] = [header.map(escapeCsv).join(',')];
+  for (const row of rows) {
+    const answers = (row.answers ?? {}) as Record<string, unknown>;
+    const values: string[] = [
+      escapeCsv(row.submittedAt.toISOString()),
+      escapeCsv(row.status),
+    ];
+    for (const k of columnKeys) {
+      values.push(escapeCsv(toCsvValue(answers[k])));
+    }
+    lines.push(values.join(','));
+  }
+  return '\uFEFF' + lines.join('\r\n');
+}
+
 // メソッドチェーンで定義する。frontend と共有する型（src/rpc-types.ts）を導くため。
 const app = new Hono()
   .get('/', async (c) => {
@@ -49,43 +110,7 @@ const app = new Hono()
       .limit(1);
     if (!form) return c.text('Form not found', 404);
 
-    // スキーマから出現順に field を抽出 (重複除去)
-    const schema = parseFormSchema(form.schema);
-    const fieldKeySet = new Set<string>();
-    const startStep = schema.startStep;
-    const visited = new Set<string>();
-    const visitOrder: string[] = [];
-
-    // 1. startStep から next/choices[].next の順にトラバースして出現順を作る
-    const queue: string[] = [startStep];
-    while (queue.length > 0) {
-      const stepId = queue.shift()!;
-      if (visited.has(stepId)) continue;
-      visited.add(stepId);
-      visitOrder.push(stepId);
-      const step = schema.steps?.[stepId] as FormStep | undefined;
-      if (!step) continue;
-      if (step.type === 'text') {
-        if (step.field) fieldKeySet.add(step.field);
-        if (step.next) queue.push(step.next);
-      } else if (step.type === 'choice') {
-        if (step.field) fieldKeySet.add(step.field);
-        for (const ch of step.choices ?? []) {
-          if (ch.next) queue.push(ch.next);
-        }
-      }
-      // end step は field 無し
-    }
-
-    // 2. トラバース外のステップ (孤立) も最後にカバー
-    for (const [stepId, step] of Object.entries(schema.steps ?? {})) {
-      if (visited.has(stepId)) continue;
-      if (step.type === 'text' || step.type === 'choice') {
-        if (step.field) fieldKeySet.add(step.field);
-      }
-    }
-
-    const fieldKeys = Array.from(fieldKeySet);
+    const fieldKeys = collectSchemaFieldKeys(parseFormSchema(form.schema));
 
     // submissions 取得
     const rows = await db
@@ -112,21 +137,7 @@ const app = new Hono()
       ),
     ];
 
-    // CSV 組み立て
-    const header = ['受信日時', 'ステータス', ...columnKeys];
-    const lines: string[] = [header.map(escapeCsv).join(',')];
-    for (const row of rows) {
-      const answers = (row.answers ?? {}) as Record<string, unknown>;
-      const values: string[] = [
-        escapeCsv(row.submittedAt.toISOString()),
-        escapeCsv(row.status),
-      ];
-      for (const k of columnKeys) {
-        values.push(escapeCsv(toCsvValue(answers[k])));
-      }
-      lines.push(values.join(','));
-    }
-    const csv = '\uFEFF' + lines.join('\r\n');
+    const csv = buildCsv(rows, columnKeys);
 
     const filename = buildFilename(form.name);
 

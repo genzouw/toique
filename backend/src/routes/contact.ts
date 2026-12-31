@@ -30,6 +30,77 @@ const rateLimiter = createRateLimiter({
   sweepIntervalMs: RATE_LIMIT_WINDOW_MS,
 });
 
+function trimmedString(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 200;
+}
+
+function isWithin(value: string, max: number): boolean {
+  return value.length > 0 && value.length <= max;
+}
+
+function parseContactInput(body: Record<string, unknown>) {
+  const name = trimmedString(body.name);
+  const email = trimmedString(body.email);
+  const category = categoryBody.safeParse(trimmedString(body.category));
+  const subject = trimmedString(body.subject);
+  const content = trimmedString(body.body);
+  const url = trimmedString(body.url);
+
+  if (!isWithin(name, 100)) return { error: 'name is invalid' };
+  if (!isValidEmail(email)) return { error: 'email is invalid' };
+  if (!category.success) return { error: 'category is invalid' };
+  if (!isWithin(subject, 200)) return { error: 'subject is invalid' };
+  if (!isWithin(content, 5000)) return { error: 'body is invalid' };
+  if (url.length > 500) return { error: 'url is invalid' };
+
+  return {
+    input: {
+      name,
+      email,
+      category: category.data,
+      subject,
+      content,
+      url: url || null,
+    },
+  };
+}
+
+// ログイン状態なら紐付け (任意)
+async function resolveSubmitter(headers: Headers) {
+  let userId: string | null = null;
+  let tenantId: string | null = null;
+  try {
+    const session = await auth.api.getSession({ headers });
+    if (session?.user) {
+      userId = session.user.id;
+      const [member] = await db
+        .select({ tenantId: tenantMembers.tenantId })
+        .from(tenantMembers)
+        .where(eq(tenantMembers.userId, session.user.id))
+        .limit(1);
+      if (member) tenantId = member.tenantId;
+    }
+  } catch {
+    // セッション取得失敗は無視して未ログイン扱い
+  }
+  return { userId, tenantId };
+}
+
+// テナント名解決 (通知メール用)
+async function findTenantName(tenantId: string | null) {
+  if (!tenantId) return null;
+  const [t] = await db
+    .select({ name: tenants.name })
+    .from(tenants)
+    .where(eq(tenants.id, tenantId))
+    .limit(1);
+  return t?.name ?? null;
+}
+
 // メソッドチェーンで定義する。frontend と共有する型（src/rpc-types.ts）を導くため。
 const app = new Hono()
   /**
@@ -48,52 +119,16 @@ const app = new Hono()
       return c.json({ ok: true });
     }
 
-    const name = typeof body.name === 'string' ? body.name.trim() : '';
-    const email = typeof body.email === 'string' ? body.email.trim() : '';
-    const parsedCategory = categoryBody.safeParse(
-      typeof body.category === 'string' ? body.category.trim() : '',
-    );
-    const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
-    const content = typeof body.body === 'string' ? body.body.trim() : '';
-    const url = typeof body.url === 'string' ? body.url.trim() : '';
-
-    if (!name || name.length > 100) return c.text('name is invalid', 400);
-    if (
-      !email ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-      email.length > 200
-    )
-      return c.text('email is invalid', 400);
-    if (!parsedCategory.success) return c.text('category is invalid', 400);
-    const category = parsedCategory.data;
-    if (!subject || subject.length > 200)
-      return c.text('subject is invalid', 400);
-    if (!content || content.length > 5000)
-      return c.text('body is invalid', 400);
-    if (url && url.length > 500) return c.text('url is invalid', 400);
+    const parsed = parseContactInput(body);
+    if (!parsed.input) return c.text(parsed.error, 400);
+    const { name, email, category, subject, content, url } = parsed.input;
 
     const ip = clientIp(c.req.raw.headers);
     if (rateLimiter.consume(ip)) {
       return c.text('Too Many Requests', 429);
     }
 
-    // ログイン状態なら紐付け (任意)
-    let userId: string | null = null;
-    let tenantId: string | null = null;
-    try {
-      const session = await auth.api.getSession({ headers: c.req.raw.headers });
-      if (session?.user) {
-        userId = session.user.id;
-        const [member] = await db
-          .select({ tenantId: tenantMembers.tenantId })
-          .from(tenantMembers)
-          .where(eq(tenantMembers.userId, session.user.id))
-          .limit(1);
-        if (member) tenantId = member.tenantId;
-      }
-    } catch {
-      // セッション取得失敗は無視して未ログイン扱い
-    }
+    const { userId, tenantId } = await resolveSubmitter(c.req.raw.headers);
 
     const userAgent = c.req.header('user-agent') ?? null;
 
@@ -107,23 +142,14 @@ const app = new Hono()
         category,
         subject,
         body: content,
-        url: url || null,
+        url,
         userAgent,
         ipAddress: ip === 'unknown' ? null : ip,
       })
       .returning({ id: contacts.id });
     if (!inserted) throw new Error('Contact insert returned no row');
 
-    // テナント名解決 (通知メール用)
-    let tenantName: string | null = null;
-    if (tenantId) {
-      const [t] = await db
-        .select({ name: tenants.name })
-        .from(tenants)
-        .where(eq(tenants.id, tenantId))
-        .limit(1);
-      tenantName = t?.name ?? null;
-    }
+    const tenantName = await findTenantName(tenantId);
 
     // Cloud Run のリクエストベースの課金では、応答の後は CPU が割り当てられないため、送信の完了を待ってから応答する。
     // 通知は best-effort で、失敗と時間切れは notifyContact がログに残すだけにして成功を返す。
@@ -134,7 +160,7 @@ const app = new Hono()
       category,
       subject,
       body: content,
-      url: url || null,
+      url,
       tenantName,
     });
 
