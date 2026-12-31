@@ -103,7 +103,7 @@ const app = new Hono()
       })
       .where(and(eq(lineChannels.id, id), eq(lineChannels.tenantId, tenant.id)))
       .returning(safeChannelColumns);
-    if (!updated) return c.notFound();
+    if (!updated) return c.json({ error: 'Not Found' }, 404);
 
     return c.json(updated);
   })
