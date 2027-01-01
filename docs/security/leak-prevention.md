@@ -119,6 +119,7 @@ $ gh api repos/genzouw/toique/branches/main/protection --jq '.required_status_ch
 | `secretlint.yml`                     | Scan for leaked secrets (Secretlint)   | ⚠️ 任意                        |
 | `osv-scanner.yml`                    | Scan for vulnerabilities               | ⚠️ 任意                        |
 | `codeql.yml`                         | Analyze (...)                          | ⚠️ 任意                        |
+| `infra.yml`                          | Infra (typecheck / synth)              | ⚠️ 任意（`infra/` の変更時）   |
 | `deptrust.yml`                       | DepTrust Check                         | ⚠️ 任意                        |
 | `forbidden-paths.yml`                | Check for forbidden file paths         | ⚠️ 任意                        |
 | `license-compliance.yml`             | OSS License Compliance Check           | ⚠️ 任意                        |
