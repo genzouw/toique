@@ -12,9 +12,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(dirname "${SCRIPT_DIR}")"
 cd "${INFRA_DIR}"
 
-# cdktn-cli のバージョンは @cdktn/provider-google が要求する cdktn ^0.23 系に合わせる。
+# cdktn-cli のバージョンは @cdktn/provider-google が要求する cdktn ^0.25 系に合わせる。
 # 環境変数で上書き可能にして将来のメジャー更新時の検証を簡単にする。
-readonly CDKTN_CLI_VERSION="${CDKTN_CLI_VERSION:-0.23}"
+readonly CDKTN_CLI_VERSION="${CDKTN_CLI_VERSION:-0.25}"
 
 usage() {
   cat <<'USAGE'
@@ -39,7 +39,7 @@ Subcommands:
       * Workload Identity Federation                    GitHub Actions
 
 環境変数:
-  CDKTN_CLI_VERSION   使用する cdktn-cli のバージョン (default: 0.23)
+  CDKTN_CLI_VERSION   使用する cdktn-cli のバージョン (default: 0.25)
 
 注意:
   - Terraform state は GCS バケット (環境変数 TF_STATE_BUCKET) で管理します。
