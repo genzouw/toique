@@ -59,13 +59,21 @@ gcloud auth application-default login
 
 ## CI での設定ミスの検査
 
-`infra/` を変更する PR では、`.github/workflows/infra.yml` が synth の出力を Trivy で検査する。公開バケットなど、MEDIUM 以上の指摘があるとジョブが失敗する。
+`infra/` を変更する PR では、`.github/workflows/infra.yml` が synth の出力を検査する。次のどちらかがあるとジョブが失敗する。
 
-失敗したら `main.ts` を直す。直さないと決めた指摘は、理由を添えて `infra/.trivyignore` に ID を書く。
+- Trivy の MEDIUM 以上の指摘
+- 誰でもアクセスできることを表す値（`allUsers`、`allAuthenticatedUsers`、`publicRead`、`publicReadWrite`、`authenticatedRead`）
 
-除外を認めるのは `backup-bucket` の指摘だけである。ほかのリソースでも除外したいときは、`infra.yml` の検査の条件も変える。
+値も検査するのは、ACL による公開や、Secret Manager などバケット以外のリソースの IAM による公開を、Trivy が見逃すことがあるためである。
 
-サービスアカウントへの過剰な権限（`roles/editor` など）は、この検査では検出できないことがある。IAM の変更はレビューで確かめる。
+失敗したら `main.ts` を直す。Trivy の指摘のうち直さないと決めたものは、理由を添えて `infra/.trivyignore` に ID を書く。
+
+除外を認めるのは `backup-bucket` の指摘だけである。ほかのリソースでも除外したいときや、公開が必要なリソースを足すときは、`infra.yml` の検査の条件も変える。
+
+次の設定は、この検査では検出できないことがある。レビューで確かめる。
+
+- サービスアカウントへの過剰な権限（`roles/editor` など）
+- 上の値を使わない公開（Cloud Run サービスの `invoker_iam_disabled` など）
 
 ## Terraform Backend バケット（GCS）の事前準備（初回のみ）
 

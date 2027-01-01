@@ -2,7 +2,7 @@ name: Infra (CDKTF)
 
 # infra/ の依存は Renovate・Dependabot の対象外で手動更新している。
 # 更新や main.ts の変更で型検査・synth が壊れていないかを PR 時点で確かめる。
-# synth の出力は Trivy でも検査し、公開バケットなどの設定ミスをデプロイの前に見つける。
+# synth の出力も検査し、公開設定などの設定ミスをデプロイの前に見つける。
 on:
   push:
     branches: [main]
@@ -74,7 +74,7 @@ jobs:
       # --skip-check-update は、チェック定義を Trivy に同梱のものに固定する。
       # 付けないと実行のたびに最新の定義を取得し、コードを変えていなくても結果が変わりうる。
       # 同梱の定義を使うとログに ERROR で「Falling back to embedded checks」と出るが、検査は行われる。
-      - name: Scan synthesized Terraform (trivy config)
+      - name: Scan synthesized Terraform (trivy config / public access)
         env:
           TF_JSON: cdktf.out/stacks/toique-infra/cdk.tf.json
         run: |
@@ -87,6 +87,18 @@ jobs:
           # backup-bucket の指摘が残る間は結果に必ず cdk.tf.json が出るため、無ければ読めていない
           if ! jq -e 'any(.Results[]?; .Target == "cdk.tf.json")' "${result}" >/dev/null; then
             echo "::error::Trivy の結果に cdk.tf.json がありません。synth の出力を検査できていません。"
+            exit 1
+          fi
+
+          # Trivy は、ACL による公開や、バケット以外のリソースの IAM による公開を見逃すことがある。
+          # リソースの種類によらず、誰でもアクセスできることを表す値が出力にあれば止める。
+          # publicRead は publicReadWrite にも一致する
+          public="$(jq -r 'paths(strings) as $p | getpath($p) as $v
+            | select($v | test("allUsers|allAuthenticatedUsers|publicRead|authenticatedRead"))
+            | "\($p | map(tostring) | join(".")) = \($v)"' "${TF_JSON}")"
+          if [ -n "${public}" ]; then
+            echo "::error::synth の出力に、誰でもアクセスできる設定があります。"
+            echo "${public}"
             exit 1
           fi
 
