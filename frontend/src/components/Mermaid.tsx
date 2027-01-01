@@ -2,36 +2,33 @@ import { useEffect, useId, useRef } from 'react';
 import mermaid from 'mermaid';
 import DOMPurify from 'dompurify';
 
-// mermaid 12.0.0 は既定レイアウトが ELK、既定見た目が neo 系に変更された
-// （リリースノート: "add layout: dagre, theme: default and look: classic to
-// your config to keep the old look"）。本PRは mermaid のバージョン更新のみが
-// 目的であり、見た目の変更を意図せず混入させないため、v11 までの見た目を
-// 明示的に維持する。
+// v11 までの見た目に寄せる設定。配置は v13 の `layered` で、dagre と同じにはならない。
+// フォントと線の形とラベルの折り返し幅は v13 の既定値が異なるため、明示する。
+// 折り返し幅は、Help.tsx のフロー図が `<br>` の位置以外で改行されない値にする。
 mermaid.initialize({
   startOnLoad: false,
   theme: 'default',
-  layout: 'dagre',
-  look: 'classic',
+  fontFamily: '"trebuchet ms", verdana, arial, sans-serif',
+  flowchart: { curve: 'basis', wrappingWidth: 240 },
   securityLevel: 'strict',
 });
 
 interface MermaidProps {
   chart: string;
   /**
-   * When true, registers Mermaid の `bindFunctions` によるイベントリスナー
-   * （ツールチップや `click` ディレクティブなど）を描画済み SVG に対して適用する。
+   * true のとき、`mermaid.render` が `bindFunctions` を返せば、サニタイズ後の DOM に適用する。
    *
-   * - `securityLevel: 'strict'` のため `click` コールバックは文字列コード評価されず、
-   *   `href` / `title` 等の静的バインドのみが有効。
-   * - DOMPurify によるサニタイズは維持したまま、sanitized な DOM に対して
-   *   `bindFunctions` を呼び出すため二層防御は保たれる。
-   *
-   * 省略時は `false`（静的図の表示のみ）。Toique の現ユースケース（Help.tsx
-   * のフロー図）は静的表示のみなのでデフォルトでは不要。
+   * mermaid v13 は `click` のコールバックをコアで扱わず、
+   * `@mermaid-js/plugin-interactions` を登録して `securityLevel: 'loose'` にしない限り
+   * `bindFunctions` を返さない。本コンポーネントはどちらも満たさないため、
+   * 現状は指定しても何も起きない。
    */
   interactive?: boolean;
 }
 
+// mermaid v13 の本体はラベルを SVG の <text> で出力するため、HTML ラベルのプラグインを
+// 登録していない現状では、以下の <foreignObject> の退避と復元は対象が無い。
+//
 // Mermaid v11 のフローチャートはノードラベルを <foreignObject> 内に xhtml 名前空間の
 // <div>/<span>/<p>/<br> として描画する。DOMPurify の SVG プロファイルは xhtml 子要素を
 // 剥がしてしまうため、SVG 本体と foreignObject 内 HTML を別プロファイルで二段階に
