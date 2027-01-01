@@ -465,6 +465,22 @@
     },
     {
       "description": [
+        "infra.yml の trivy の更新は自動マージしない。infra.yml は必須チェックではないため、",
+        "新しい版に同梱のチェック定義が既存の設定に指摘を出して検査が失敗しても、そのまま自動マージされてしまう。",
+        "infra.yml が成功したことを確かめてから手動でマージする。",
+        "失敗したら、infra/main.ts を直すか、理由を添えて infra/.trivyignore に載せる。",
+        "上のローカルの検知フックのルールにも custom.regex で一致するが、そちらの対象を絞っても外れないよう専用に置く。"
+      ],
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchPackageNames": [
+        "aquasecurity/trivy"
+      ],
+      "automerge": false
+    },
+    {
+      "description": [
         "本番デプロイのジョブとその検査で使う Action の更新は自動マージしない。",
         "デプロイのジョブは本番へ書き込む認証情報を受け取るため、人が内容を確かめてからマージする (genzouw/dotfiles#2397)。",
         "上の automerge のルールより後に置き、そちらを上書きする。",
@@ -616,6 +632,22 @@
       ],
       "depNameTemplate": "squawk-cli",
       "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "description": [
+        ".github/workflows/infra.yml の TRIVY_VERSION (synth の出力を検査する trivy の版) を更新する。",
+        "trivy.yml の trivy の版は genzouw/ci-workflows 側で管理しているため、この設定では更新されない。"
+      ],
+      "managerFilePatterns": [
+        "/^\\.github/workflows/infra\\.yml$/"
+      ],
+      "matchStrings": [
+        "TRIVY_VERSION: '(?<currentValue>\\d+\\.\\d+\\.\\d+)'"
+      ],
+      "depNameTemplate": "aquasecurity/trivy",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
     }
   ]
 }
