@@ -35,7 +35,9 @@
       "PR 作成時刻から 3 日以内に公開された版が無いことを確かめるまで (手順は Issue #1186 の「検証方法」)、",
       "automerge は false にして、差分を確認してから手動でマージする。",
       "infra/** は packageRules で Renovate の対象外にしている。",
-      "frontend/deploy/bun.lock を変える PR は CODEOWNERS で人のマージ待ちになるため、main が進むたびに rebase しない (genzouw/dotfiles#2465)。"
+      "drizzle-orm や postgres など、本番デプロイで認証情報を受け取るコマンドが読み込むパッケージの、範囲内の更新もこの PR で入る。",
+      "automerge: false だけでは genzouw/dotfiles の巡回がマージするため、巡回が自動マージしない「手作業あり」ラベルを付ける。",
+      "人のマージを待つ間に main が進むたびに rebase しないよう、コンフリクトしたときだけ作り直す (genzouw/dotfiles#2465)。"
     ],
     "enabled": true,
     "schedule": [
@@ -44,7 +46,8 @@
     "automerge": false,
     "rebaseWhen": "conflicted",
     "addLabels": [
-      "dependencies"
+      "dependencies",
+      "手作業あり"
     ]
   },
   "prConcurrentLimit": 10,
