@@ -16,20 +16,19 @@ mermaid.initialize({
 interface MermaidProps {
   chart: string;
   /**
-   * When true, registers Mermaid の `bindFunctions` によるイベントリスナー
-   * （ツールチップや `click` ディレクティブなど）を描画済み SVG に対して適用する。
+   * true のとき、`mermaid.render` が `bindFunctions` を返せば、サニタイズ後の DOM に適用する。
    *
-   * - `securityLevel: 'strict'` のため `click` コールバックは文字列コード評価されず、
-   *   `href` / `title` 等の静的バインドのみが有効。
-   * - DOMPurify によるサニタイズは維持したまま、sanitized な DOM に対して
-   *   `bindFunctions` を呼び出すため二層防御は保たれる。
-   *
-   * 省略時は `false`（静的図の表示のみ）。Toique の現ユースケース（Help.tsx
-   * のフロー図）は静的表示のみなのでデフォルトでは不要。
+   * mermaid v13 は `click` のコールバックをコアで扱わず、
+   * `@mermaid-js/plugin-interactions` を登録して `securityLevel: 'loose'` にしない限り
+   * `bindFunctions` を返さない。本コンポーネントはどちらも満たさないため、
+   * 現状は指定しても何も起きない。
    */
   interactive?: boolean;
 }
 
+// mermaid v13 の本体はラベルを SVG の <text> で出力するため、HTML ラベルのプラグインを
+// 登録していない現状では、以下の <foreignObject> の退避と復元は対象が無い。
+//
 // Mermaid v11 のフローチャートはノードラベルを <foreignObject> 内に xhtml 名前空間の
 // <div>/<span>/<p>/<br> として描画する。DOMPurify の SVG プロファイルは xhtml 子要素を
 // 剥がしてしまうため、SVG 本体と foreignObject 内 HTML を別プロファイルで二段階に
