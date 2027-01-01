@@ -218,7 +218,7 @@ done
    - `checkout.session.completed`
    - `customer.subscription.updated`
    - `customer.subscription.deleted`
-3. Secret key を `STRIPE_SECRET_KEY` Secret Manager に保存。制限付きキーを使う場合は、次の権限を付ける。Subscriptions の読み取り権限が無いと、`active` と `unpaid` の Webhook が 500 になる
+3. Secret key を `STRIPE_SECRET_KEY` Secret Manager に保存。制限付きキーを使う場合は、次の権限を付ける。Subscriptions の読み取り権限が無いと、Pro プランの申し込みと、`active` と `unpaid` の Webhook が 500 になる
    - Subscriptions: 読み取り
    - Customers: 書き込み
    - Checkout Sessions: 書き込み
@@ -227,6 +227,9 @@ done
    - 「サブスクリプションを期日経過のままにする」は選ばない。未払いのテナントが Pro プランのまま残る
    - 「サブスクリプションを未払いとしてマーク」は未検証のため非対応とする。`unpaid` で `free` に戻し、`active` で `pro` に戻す処理はあるが、請求期間をまたいで `unpaid` が続いた場合に、カスタマーポータルでの支払いだけで `active` に戻るかを確認していない
 5. Stripe ダッシュボードの [Settings > Billing > Customer portal](https://dashboard.stripe.com/settings/billing/portal) で、live mode のポータルの設定を保存する。ポータルの設定は live mode とテスト環境で別々に持つため、テスト環境で保存しただけでは本番の「サブスクリプション管理」が使えない（[Stripe のドキュメント](https://docs.stripe.com/customer-management/integrate-customer-portal)）。「顧客による決済手段の更新を許可」と「顧客による請求書と領収書の表示およびダウンロードを許可」は有効にしておく
+6. Stripe ダッシュボードの [Checkout と Payment Links の設定](https://dashboard.stripe.com/settings/checkout#subscriptions) で、顧客のサブスクリプションを 1 つに制限する設定を有効にし、転送先に自社サイトの `https://<フロントエンドのドメイン>/dashboard` を指定する（[Stripe のドキュメント](https://docs.stripe.com/payments/checkout/limit-subscriptions)）。二重契約はバックエンドが申し込みのたびに防ぐため、この設定はその備えである。テスト環境で動作を確かめてから、live mode で設定する
+   - 同じ Stripe アカウントで別のサービスのサブスクリプションを売っている場合は有効にしない。Stripe のドキュメントに、対象の商品を限定する方法の記載が無い
+   - それでも二重契約ができると、バックエンドが `[stripe-webhook] duplicate subscription` をエラーログに残す（[通知の受け取り方](error-notification.md)）。Stripe で 2 つの契約を確かめ、ログの `previousSubscriptionId` の契約を解約し、必要なら返金する。`subscriptionId` の契約を解約すると、テナントは `free` に戻る
 
 ## 6. フロントエンド env (build 時に必要)
 

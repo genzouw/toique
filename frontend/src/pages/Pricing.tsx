@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { Check, ArrowRight } from 'lucide-react';
 import { getFaqsByCategory } from '../lib/faqs';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { useSession } from '../lib/auth-client';
 import SEOMetadata from '../components/SEOMetadata';
 import { ICON_SIZE } from '../lib/icon-size';
@@ -54,8 +54,13 @@ export default function Pricing() {
     try {
       const { url } = await api.createCheckout();
       if (url) window.location.href = url;
-    } catch {
-      alert('アップグレード処理に失敗しました');
+    } catch (err) {
+      // 400 は契約済み、409 は別のタブなどの申し込みの処理中。利用者が対処できる失敗なので、API の文言をそのまま見せる
+      const serverError =
+        err instanceof ApiError && (err.status === 400 || err.status === 409)
+          ? err.serverError
+          : undefined;
+      alert(serverError ?? 'アップグレード処理に失敗しました');
     } finally {
       setUpgrading(false);
     }
