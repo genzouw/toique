@@ -18,6 +18,7 @@
     "test:watch": "vitest",
     "pretest:e2e": "bun run build",
     "test:e2e": "playwright test",
+    "test:e2e:app": "playwright test -c playwright.app.config.ts",
     "test:e2e:install": "playwright install --with-deps chromium"
   },
   "dependencies": {

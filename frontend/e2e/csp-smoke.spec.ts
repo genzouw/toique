@@ -7,8 +7,8 @@
 // 構造的弱さを CI 側でも補完するのが目的。
 //
 // バックエンド (Cloud Run) への接続エラー (ERR_CONNECTION_REFUSED) は CI 環境では
-// 不可避なので意図的に無視する。バックエンドモックを伴う本格的な E2E は別 PR のスコープ。
-// 認証必要画面 (Dashboard / Channels 等) もセッション戦略の設計が独立するため別 PR。
+// 不可避なので意図的に無視する。実物の backend につなぐ E2E と、認証が要る画面の操作の確認は
+// e2e/app/ (playwright.app.config.ts) が受け持つ。認証が要る画面の CSP は検査していない。
 
 import { test, expect, type ConsoleMessage } from '@playwright/test';
 import { PUBLIC_ROUTES } from './public-routes';
