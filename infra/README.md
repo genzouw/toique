@@ -57,6 +57,16 @@ gcloud auth application-default login
 ./bin/cdktf deploy
 ```
 
+## CI での設定ミスの検査
+
+`infra/` を変更する PR では、`.github/workflows/infra.yml` が synth の出力を Trivy で検査する。公開バケットなど、MEDIUM 以上の指摘があるとジョブが失敗する。
+
+失敗したら `main.ts` を直す。直さないと決めた指摘は、理由を添えて `infra/.trivyignore` に ID を書く。
+
+除外を認めるのは `backup-bucket` の指摘だけである。ほかのリソースでも除外したいときは、`infra.yml` の検査の条件も変える。
+
+サービスアカウントへの過剰な権限（`roles/editor` など）は、この検査では検出できないことがある。IAM の変更はレビューで確かめる。
+
 ## Terraform Backend バケット（GCS）の事前準備（初回のみ）
 
 CDKTF の state は GCS バケットで一元管理する。Backend バケット自体は CDKTF 管理外で事前作成する（chicken-and-egg を避けるため）。

@@ -274,6 +274,7 @@ curl -s http://localhost:3000/api/v1/messages | jq
 | ------------------ | ------------------------------------------------------------------------------------------- |
 | `codeql.yml`       | GitHub CodeQL (JS/TS) による静的解析。push / PR / 週次                                      |
 | `trivy.yml`        | 依存関係 / IaC / Dockerfile / secret の脆弱性スキャン。SARIF を Security タブにアップロード |
+| `infra.yml`        | `infra/` の型検査と synth。synth の出力の設定ミス（公開バケットなど）を Trivy で検査        |
 | `gitleaks.yml`     | コミット履歴を含むシークレットスキャン                                                      |
 | `actionlint.yml`   | GitHub Actions YAML の lint                                                                 |
 | `markdownlint.yml` | Markdown の lint (`.markdownlint-cli2.jsonc`)                                               |
