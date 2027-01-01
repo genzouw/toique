@@ -88,8 +88,9 @@ describe('Mermaid', () => {
   });
 
   it('preserves <foreignObject> in DOMPurify output (regression for empty Mermaid boxes)', async () => {
-    // Mermaid のフローチャートはノードラベルを <foreignObject> 内の HTML
-    // (<div>/<span>/<p>/<br>) で描画する。`USE_PROFILES.svg` のみだと
+    // mermaid v13 の本体はラベルを <text> で出力し、<foreignObject> を使わない。
+    // ここでは、v12 までの出力や HTML ラベルのプラグインの出力のように、ラベルを
+    // <foreignObject> 内の HTML で描画する SVG を渡す。`USE_PROFILES.svg` のみだと
     // <foreignObject> ごと剥がされてラベル文字が消えるため、`foreignObject` が
     // ADD_TAGS から外されていないかをコンテナの DOM で検証する。
     // 注: jsdom の SVG/foreignObject 取扱の制約により、子要素 (div/span/p/br)
