@@ -2,6 +2,7 @@ name: Infra (CDKTF)
 
 # infra/ の依存は Renovate・Dependabot の対象外で手動更新している。
 # 更新や main.ts の変更で型検査・synth が壊れていないかを PR 時点で確かめる。
+# synth の出力も検査し、公開設定などの設定ミスをデプロイの前に見つける。
 on:
   push:
     branches: [main]
@@ -56,3 +57,60 @@ jobs:
         run: npx tsc --noEmit
       - name: Synth
         run: ./bin/cdktf synth
+      - name: Install Trivy
+        env:
+          # Renovate が更新する (.github/renovate.json の customManagers)
+          TRIVY_VERSION: '0.77.0'
+        run: |
+          base_url="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          cd "${RUNNER_TEMP}"
+          curl -fsSL --retry 3 --retry-all-errors -o "${tarball}" "${base_url}/${tarball}"
+          curl -fsSL --retry 3 --retry-all-errors -o trivy_checksums.txt "${base_url}/trivy_${TRIVY_VERSION}_checksums.txt"
+          grep " ${tarball}\$" trivy_checksums.txt | sha256sum -c -
+          tar -xzf "${tarball}" trivy
+          sudo install -m 0755 trivy /usr/local/bin/trivy
+      # trivy.yml はコミット済みのファイルだけを検査するため、synth の出力はここで検査する。
+      # --skip-check-update は、チェック定義を Trivy に同梱のものに固定する。
+      # 付けないと実行のたびに最新の定義を取得し、コードを変えていなくても結果が変わりうる。
+      # 同梱の定義を使うとログに ERROR で「Falling back to embedded checks」と出るが、検査は行われる。
+      - name: Scan synthesized Terraform (trivy config / public access)
+        env:
+          TF_JSON: cdktf.out/stacks/toique-infra/cdk.tf.json
+        run: |
+          result="${RUNNER_TEMP}/trivy-infra.json"
+          # 除外した指摘も後で確かめるため、ここでは .trivyignore を読ませない
+          trivy config --skip-check-update --severity MEDIUM,HIGH,CRITICAL \
+            --ignorefile /dev/null --format json --output "${result}" "${TF_JSON}"
+
+          # Trivy は JSON を読めなくても 0 件として成功する。
+          # backup-bucket の指摘が残る間は結果に必ず cdk.tf.json が出るため、無ければ読めていない
+          if ! jq -e 'any(.Results[]?; .Target == "cdk.tf.json")' "${result}" >/dev/null; then
+            echo "::error::Trivy の結果に cdk.tf.json がありません。synth の出力を検査できていません。"
+            exit 1
+          fi
+
+          # Trivy は、ACL による公開や、バケット以外のリソースの IAM による公開を見逃すことがある。
+          # リソースの種類によらず、誰でもアクセスできることを表す値が出力にあれば止める。
+          # publicRead は publicReadWrite にも一致する
+          public="$(jq -r 'paths(strings) as $p | getpath($p) as $v
+            | select($v | test("allUsers|allAuthenticatedUsers|publicRead|authenticatedRead"))
+            | "\($p | map(tostring) | join(".")) = \($v)"' "${TF_JSON}")"
+          if [ -n "${public}" ]; then
+            echo "::error::synth の出力に、誰でもアクセスできる設定があります。"
+            echo "${public}"
+            exit 1
+          fi
+
+          trivy convert --ignorefile .trivyignore --exit-code 1 --format table "${result}"
+
+          # .trivyignore は ID 単位でしか除外できない。ここまで残るのは除外した指摘だけなので、
+          # backup-bucket 以外のリソースに出ていれば、想定していない除外である
+          others="$(jq -r '.Results[]?.Misconfigurations[]?
+            | select(.CauseMetadata.Resource != "google_storage_bucket.backup-bucket")
+            | "\(.ID) \(.CauseMetadata.Resource)"' "${result}")"
+          if [ -n "${others}" ]; then
+            echo "::error::infra/.trivyignore の除外が backup-bucket 以外のリソースにも及んでいます。"
+            echo "${others}"
+            exit 1
+          fi
