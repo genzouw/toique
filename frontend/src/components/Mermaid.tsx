@@ -2,16 +2,14 @@ import { useEffect, useId, useRef } from 'react';
 import mermaid from 'mermaid';
 import DOMPurify from 'dompurify';
 
-// mermaid 12.0.0 は既定レイアウトが ELK、既定見た目が neo 系に変更された
-// （リリースノート: "add layout: dagre, theme: default and look: classic to
-// your config to keep the old look"）。本PRは mermaid のバージョン更新のみが
-// 目的であり、見た目の変更を意図せず混入させないため、v11 までの見た目を
-// 明示的に維持する。
+// v11 までの見た目に寄せる設定。配置は v13 の `layered` で、dagre と同じにはならない。
+// フォントと線の形とラベルの折り返し幅は v13 の既定値が異なるため、明示する。
+// 折り返し幅は、Help.tsx のフロー図が `<br>` の位置以外で改行されない値にする。
 mermaid.initialize({
   startOnLoad: false,
   theme: 'default',
-  layout: 'dagre',
-  look: 'classic',
+  fontFamily: '"trebuchet ms", verdana, arial, sans-serif',
+  flowchart: { curve: 'basis', wrappingWidth: 240 },
   securityLevel: 'strict',
 });
 
