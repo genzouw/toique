@@ -6,9 +6,13 @@
 
 * @genzouw
 
-# 本番 DB の書き換え・バックアップ・その監視に関わるファイル。
+# 本番 DB の書き換え・バックアップ・その監視と、本番デプロイの wrangler に関わるファイル。
 # 所有者は上と同じだが、genzouw/dotfiles の gh-patrol は「*」以外の行があるパスの変更を
 # 自動マージせず、人のマージ待ちにする。消すと自動マージの対象になる (genzouw/dotfiles#2475)。
+# Renovate が更新するファイルのパスを足すときは、.github/renovate.json にも automerge: false のルールを足す。
+# 足さないと、GitHub のオートマージが人を待たずにマージする (#1382)。
 /backup/ @genzouw
 /backend/drizzle.config.ts @genzouw
 /scripts/evaluate-db-backup-health.mjs @genzouw
+# wrangler は Cloudflare のデプロイ用トークンを受け取り、ここの依存だけを読み込む (#1350)。
+/frontend/deploy/ @genzouw

@@ -34,13 +34,15 @@
       "Renovate の実行環境で bunfig.toml が効くことは未確認。最初の PR で、版が変わったパッケージに",
       "PR 作成時刻から 3 日以内に公開された版が無いことを確かめるまで (手順は Issue #1186 の「検証方法」)、",
       "automerge は false にして、差分を確認してから手動でマージする。",
-      "infra/** は packageRules で Renovate の対象外にしている。"
+      "infra/** は packageRules で Renovate の対象外にしている。",
+      "frontend/deploy/bun.lock を変える PR は CODEOWNERS で人のマージ待ちになるため、main が進むたびに rebase しない (genzouw/dotfiles#2465)。"
     ],
     "enabled": true,
     "schedule": [
       "before 4am on monday"
     ],
     "automerge": false,
+    "rebaseWhen": "conflicted",
     "addLabels": [
       "dependencies"
     ]
@@ -506,7 +508,9 @@
         "本番デプロイ (deploy.yml) で認証情報を受け取るコマンドが読み込む npm パッケージの更新は自動マージしない (#1334)。",
         "drizzle-kit migrate は本番の DATABASE_URL を受け取り、drizzle-orm・postgres・esbuild を読み込む。",
         "Cloudflare のデプロイ用トークンを受け取る wrangler は、frontend/deploy の依存だけを読み込むため、下の frontend/deploy/** のルールで扱う (#1350)。",
-        "これらのコマンドが読み込むパッケージを package.json に直接書いて版を指定するときは、ここにも足す。",
+        "これらのコマンドが読み込むパッケージを package.json に直接書いて版を指定するときは、ここと、下の rebaseWhen のルールに足す。",
+        "automerge: false が止めるのは GitHub のオートマージだけで、genzouw/dotfiles の巡回は、承認と CI の成功がそろった PR をマージする。",
+        "CODEOWNERS ではパッケージを指定できず、package.json を書くと依存の更新がすべて人のマージ待ちになるため、巡回が自動マージしない「手作業あり」ラベルを付ける。",
         "上の automerge のルールより後に置き、そちらを上書きする。"
       ],
       "matchManagers": [
@@ -519,11 +523,15 @@
         "esbuild",
         "postgres"
       ],
-      "automerge": false
+      "automerge": false,
+      "addLabels": [
+        "手作業あり"
+      ]
     },
     {
       "description": [
         "本番デプロイの wrangler とその依存 (frontend/deploy) の更新は自動マージしない (#1350)。",
+        "genzouw/dotfiles の巡回によるマージは、CODEOWNERS の /frontend/deploy/ の行で止める。",
         "上の automerge のルールより後に置き、そちらを上書きする。",
         "同じ依存の更新は 1 本の PR にまとまるため、frontend/package.json にも書いている wrangler・esbuild・sharp・undici・ws の更新も手動マージになる。"
       ],
@@ -531,6 +539,27 @@
         "frontend/deploy/**"
       ],
       "automerge": false
+    },
+    {
+      "description": [
+        "上の 2 つのルールで人のマージを待つ npm の PR を、main が進むたびに rebase しない (genzouw/dotfiles#2465)。コンフリクトしたときだけ作り直す。",
+        "rebaseWhen は PR の先頭の更新の値だけが使われるため、frontend/deploy/** に絞らずパッケージ名で指定し、同じ PR に入る frontend/package.json の更新と値をそろえる。"
+      ],
+      "matchManagers": [
+        "npm",
+        "bun"
+      ],
+      "matchPackageNames": [
+        "drizzle-kit",
+        "drizzle-orm",
+        "esbuild",
+        "postgres",
+        "sharp",
+        "undici",
+        "wrangler",
+        "ws"
+      ],
+      "rebaseWhen": "conflicted"
     }
   ],
   "customManagers": [
