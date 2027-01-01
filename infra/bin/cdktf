@@ -31,7 +31,7 @@ Subcommands:
   help                           このヘルプを表示
 
 必須環境:
-  - Node.js >= 20.16
+  - Node.js >= 22.23.4
   - infra/ で 'npm ci' 済み (node_modules が存在すること)
   - GCP 認証 (synth 以外で必須):
       * gcloud auth application-default login          ローカル開発
@@ -55,7 +55,7 @@ abort() {
 
 require_npx() {
   command -v npx >/dev/null 2>&1 \
-    || abort "npx が見つかりません。Node.js >= 20.16 をインストールしてください。"
+    || abort "npx が見つかりません。Node.js >= 22.23.4 をインストールしてください。"
 }
 
 require_node_modules() {
