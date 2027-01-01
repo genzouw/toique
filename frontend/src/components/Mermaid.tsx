@@ -3,13 +3,15 @@ import mermaid from 'mermaid';
 import DOMPurify from 'dompurify';
 
 // v11 までの見た目に寄せる設定。配置は v13 の `layered` で、dagre と同じにはならない。
+// v12 までの `default` テーマは v13 で `classic` に改名され、v13 の `default` は別の新しいテーマを指す。
 // フォントと線の形とラベルの折り返し幅は v13 の既定値が異なるため、明示する。
 // 折り返し幅は、Help.tsx のフロー図が `<br>` の位置以外で改行されない値にする。
+// 文字幅の広い Verdana で表示される端末でも改行されない幅を取る。
 mermaid.initialize({
   startOnLoad: false,
-  theme: 'default',
+  theme: 'classic',
   fontFamily: '"trebuchet ms", verdana, arial, sans-serif',
-  flowchart: { curve: 'basis', wrappingWidth: 240 },
+  flowchart: { curve: 'basis', wrappingWidth: 280 },
   securityLevel: 'strict',
 });
 
