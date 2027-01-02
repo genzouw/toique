@@ -218,6 +218,47 @@ describe('POST /api/v1/billing/checkout', () => {
     expect(openCheckouts()).toHaveLength(1);
   });
 
+  it('Customer を作った後の処理中も、もう一度呼ぶと 409 を返し、Checkout を増やさない', async () => {
+    let respond = () => {};
+    const response = new Promise<void>((resolve) => {
+      respond = resolve;
+    });
+    const list = vi
+      .mocked(stripe.subscriptions.list)
+      .mockImplementationOnce((async () => {
+        await response;
+        return { data: [] };
+      }) as unknown as typeof stripe.subscriptions.list);
+
+    const first = checkout();
+    await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+    const second = await checkout();
+    respond();
+
+    expect(second.status).toBe(409);
+    expect((await first).status).toBe(200);
+    expect(openCheckouts()).toHaveLength(1);
+  });
+
+  it('Customer を作った後の Stripe の呼び出しが失敗しても ID を残し、やり直しで増やさない', async () => {
+    await setBilling({ stripeCustomerId: null });
+    vi.mocked(stripe.subscriptions.list).mockRejectedValueOnce(
+      new Error('stripe unavailable'),
+    );
+
+    const failed = await checkout();
+    const saved = await savedCustomerId();
+    const retried = await checkout();
+
+    expect(failed.status).toBe(500);
+    expect(saved).not.toBeNull();
+    expect(retried.status).toBe(200);
+    expect(stripe.customers.create).toHaveBeenCalledTimes(1);
+    expect(openCheckouts()).toEqual([
+      { id: 'cs_1', customer: saved, status: 'open' },
+    ]);
+  });
+
   it('失効の直前に支払いが完了していれば、ポータルの URL を返す', async () => {
     checkouts.push({ id: 'cs_paid', customer: customerId, status: 'open' });
     vi.mocked(stripe.checkout.sessions.expire).mockImplementationOnce(
