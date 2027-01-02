@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Submissions from './Submissions';
-import { api, type FormListItem } from '../lib/api';
+import { api, type FormListItem, type Submission } from '../lib/api';
 
 vi.mock('../lib/api', () => ({
   api: {
@@ -120,5 +120,28 @@ describe('Submissions - 選択フォームIDの再調整', () => {
 
     // 生きている選択が先頭で上書きされないこと
     await expectDownloadTarget('form-b', 'フォームB');
+  });
+});
+
+describe('Submissions - 送信が取り消された回答', () => {
+  it('値が null の項目は「送信が取り消されました」と表示し、他の項目は残す', async () => {
+    const submission: Submission = {
+      id: 'sub-1',
+      tenantId: 'tenant-1',
+      formId: formA.id,
+      lineUserId: 'user-1',
+      answers: { 名前: '山田', 電話: null },
+      status: 'new',
+      submittedAt: '2026-04-15T10:00:00Z',
+    };
+    vi.mocked(api.listForms).mockResolvedValue([formA]);
+    vi.mocked(api.listSubmissions).mockResolvedValue([submission]);
+
+    render(<Submissions />);
+
+    expect(await screen.findByText('電話')).toBeVisible();
+    expect(screen.getByText('送信が取り消されました')).toBeVisible();
+    expect(screen.getByText('山田')).toBeVisible();
+    expect(screen.queryByText('null')).not.toBeInTheDocument();
   });
 });

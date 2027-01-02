@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import db from '../../db.js';
 import {
   tenants,
@@ -229,6 +229,7 @@ describe('forms engine', () => {
     const r2 = await advanceSession(lineUser!, form!, active!.session, {
       kind: 'text',
       text: 'ロレックス',
+      messageId: 'm-1',
     });
     expect(r2.completed).toBe(true);
     expect(r2.replyMessages[0]!.text).toBe('ありがとうございました');
@@ -264,6 +265,7 @@ describe('forms engine', () => {
     const r = await advanceSession(lineUser!, form!, active!.session, {
       kind: 'text',
       text: '時計', // 選択肢のlabelに一致
+      messageId: 'm-2',
     });
     expect(r.completed).toBe(false);
     expect(r.replyMessages[0]!.text).toBe('ブランド名を教えてください');
@@ -284,6 +286,7 @@ describe('forms engine', () => {
     const r = await advanceSession(lineUser!, form!, active!.session, {
       kind: 'text',
       text: '時計をお願いします',
+      messageId: 'm-3',
     });
     expect(r.completed).toBe(false);
     expect(r.replyMessages[0]!.text).toBe('ブランド名を教えてください');
@@ -304,6 +307,7 @@ describe('forms engine', () => {
     const r = await advanceSession(lineUser!, form!, active!.session, {
       kind: 'text',
       text: '自由文', // 選択肢に一致しない
+      messageId: 'm-4',
     });
     expect(r.completed).toBe(false);
     expect(r.replyMessages[0]!.text).toBe('カテゴリを選んでください');
@@ -327,10 +331,12 @@ describe('forms engine', () => {
       advanceSession(lineUser!, form!, active!.session, {
         kind: 'text',
         text: 'ロレックス',
+        messageId: 'm-5',
       }),
       advanceSession(lineUser!, form!, active!.session, {
         kind: 'text',
         text: 'オメガ',
+        messageId: 'm-6',
       }),
     ]);
 
@@ -414,11 +420,13 @@ describe('forms engine', () => {
     await advanceSession(lineUser!, form!, stale, {
       kind: 'text',
       text: 'ロレックス',
+      messageId: 'm-7',
     });
     const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
     const r = await advanceSession(lineUser!, form!, stale, {
       kind: 'text',
       text: 'オメガ',
+      messageId: 'm-8',
     });
 
     expect(r).toEqual({ replyMessages: [], completed: false });
@@ -451,6 +459,7 @@ describe('forms engine', () => {
         formId,
         currentStep: 'brand',
         answers: { category: 'watch' },
+        answerMessageIds: { category: 'm-before' },
         status: 'in_progress',
         startedAt: earlier,
         updatedAt: earlier,
@@ -492,6 +501,7 @@ describe('forms engine', () => {
       const session = await storedSession();
       expect(session.currentStep).toBe('brand');
       expect(session.answers).toEqual({ category: 'watch' });
+      expect(session.answerMessageIds).toEqual({ category: 'm-before' });
       expect(session.startedAt).toEqual(earlier);
       expect(session.expiresAt.toISOString()).toBe('2026-12-16T00:00:00.000Z');
     });
@@ -523,6 +533,7 @@ describe('forms engine', () => {
       expect(session.status).toBe('in_progress');
       expect(session.currentStep).toBe('category');
       expect(session.answers).toEqual({});
+      expect(session.answerMessageIds).toEqual({});
       expect(session.startedAt).not.toEqual(earlier);
       expect(session.expiresAt.toISOString()).toBe('2026-12-16T00:00:00.000Z');
     });
@@ -640,7 +651,7 @@ describe('forms engine', () => {
       lineUser!,
       form!,
       before!,
-      { kind: 'text', text: '時計' },
+      { kind: 'text', text: '時計', messageId: 'm-expires' },
       answeredAt,
     );
 
@@ -650,6 +661,161 @@ describe('forms engine', () => {
       .where(eq(lineSessions.lineUserId, lineUserRowId));
     expect(after!.currentStep).toBe('brand');
     expect(after!.expiresAt.toISOString()).toBe('2026-12-18T12:00:00.000Z');
+  });
+
+  describe('回答と message.id の対応', () => {
+    // 自由入力の回答を 2 つ受け取ってから完了するスキーマ
+    const twoTexts: FormSchema = {
+      startStep: 'name',
+      steps: {
+        name: { type: 'text', prompt: '名前', field: 'name', next: 'phone' },
+        phone: { type: 'text', prompt: '電話', field: 'phone', next: 'color' },
+        color: {
+          type: 'choice',
+          prompt: '色',
+          field: 'color',
+          choices: [{ label: '赤色', value: 'red', next: 'complete' }],
+        },
+        complete: { type: 'end', thanks: '完了' },
+      },
+    };
+
+    async function startWith(schema: FormSchema) {
+      const [lineUser] = await db
+        .select()
+        .from(lineUsers)
+        .where(eq(lineUsers.id, lineUserRowId));
+      const [form] = await db.select().from(forms).where(eq(forms.id, formId));
+      const replaced = {
+        ...form!,
+        schema: schema as unknown as Record<string, unknown>,
+      };
+      await startSession(lineUser!, replaced);
+      return { lineUser: lineUser!, form: replaced };
+    }
+
+    async function storedSession() {
+      const [row] = await db
+        .select()
+        .from(lineSessions)
+        .where(eq(lineSessions.lineUserId, lineUserRowId));
+      return row!;
+    }
+
+    async function storedSubmission() {
+      const [row] = await db
+        .select()
+        .from(submissions)
+        .where(eq(submissions.formId, formId));
+      return row!;
+    }
+
+    it('自由入力の回答だけに message.id を記録し、完了時に submissions へ写す', async () => {
+      const { lineUser, form } = await startWith(twoTexts);
+      for (const [text, messageId] of [
+        ['山田', 'm-name'],
+        ['090', 'm-phone'],
+        // 選択肢は文字で答えても、保存するのはフォーム定義の value なので記録しない
+        ['赤色でお願いします', 'm-color'],
+      ] as const) {
+        await advanceSession(lineUser, form, await storedSession(), {
+          kind: 'text',
+          text,
+          messageId,
+        });
+      }
+
+      const answers = { name: '山田', phone: '090', color: 'red' };
+      const answerMessageIds = { name: 'm-name', phone: 'm-phone' };
+      expect(await storedSession()).toMatchObject({
+        status: 'completed',
+        answers,
+        answerMessageIds,
+      });
+      const submission = await storedSubmission();
+      expect(submission.answers).toEqual(answers);
+      expect(submission.answerMessageIds).toEqual(answerMessageIds);
+    });
+
+    it('セッションを読んだ後に消された回答を、次の回答の保存で書き戻さない', async () => {
+      const { lineUser, form } = await startWith(twoTexts);
+      await advanceSession(lineUser, form, await storedSession(), {
+        kind: 'text',
+        text: '山田',
+        messageId: 'm-name',
+      });
+      const erase = () =>
+        db
+          .update(lineSessions)
+          .set({
+            answers: sql`${lineSessions.answers} || '{"name": null}'::jsonb`,
+            answerMessageIds: sql`${lineSessions.answerMessageIds} - 'name'`,
+          })
+          .where(eq(lineSessions.lineUserId, lineUserRowId));
+
+      // 途中のステップ
+      const staleAtPhone = await storedSession();
+      await erase();
+      await advanceSession(lineUser, form, staleAtPhone, {
+        kind: 'text',
+        text: '090',
+        messageId: 'm-phone',
+      });
+      const afterPhone = await storedSession();
+      expect(afterPhone.answers).toEqual({ name: null, phone: '090' });
+      expect(afterPhone.answerMessageIds).toEqual({ phone: 'm-phone' });
+
+      // 最後のステップ。消去の前に読んだセッションで完了させる
+      await advanceSession(
+        lineUser,
+        form,
+        { ...afterPhone, answers: { name: '山田', phone: '090' } },
+        {
+          kind: 'postback',
+          postbackData: encodePostbackData('color', 'red'),
+        },
+      );
+      const submission = await storedSubmission();
+      expect(submission.answers).toEqual({
+        name: null,
+        phone: '090',
+        color: 'red',
+      });
+      expect(submission.answerMessageIds).toEqual({ phone: 'm-phone' });
+    });
+
+    it('同じ項目を選択肢で答え直すと、前の自由入力の message.id を外す', async () => {
+      const { lineUser, form } = await startWith({
+        startStep: 'free',
+        steps: {
+          free: { type: 'text', prompt: '色', field: 'color', next: 'pick' },
+          pick: {
+            type: 'choice',
+            prompt: '色',
+            field: 'color',
+            choices: [{ label: '赤', value: 'red', next: 'complete' }],
+          },
+          complete: { type: 'end', thanks: '完了' },
+        },
+      });
+      await advanceSession(lineUser, form, await storedSession(), {
+        kind: 'text',
+        text: '赤っぽい色',
+        messageId: 'm-free',
+      });
+      expect((await storedSession()).answerMessageIds).toEqual({
+        color: 'm-free',
+      });
+
+      await advanceSession(lineUser, form, await storedSession(), {
+        kind: 'postback',
+        postbackData: encodePostbackData('pick', 'red'),
+      });
+
+      const submission = await storedSubmission();
+      expect(submission.answers).toEqual({ color: 'red' });
+      expect(submission.answerMessageIds).toEqual({});
+    });
   });
 
   describe('スキーマが差し替えられたセッション', () => {
@@ -691,6 +857,7 @@ describe('forms engine', () => {
       const r = await advanceSession(lineUser, changed, session, {
         kind: 'text',
         text: '時計',
+        messageId: 'm-9',
       });
 
       expect(r.replyMessages).toEqual([{ type: 'text', text: changedMessage }]);
@@ -737,6 +904,7 @@ describe('forms engine', () => {
       await advanceSession(lineUser, form, stale, {
         kind: 'text',
         text: 'ロレックス',
+        messageId: 'm-10',
       });
       const changed = {
         ...form,
@@ -753,6 +921,7 @@ describe('forms engine', () => {
       const r = await advanceSession(lineUser, changed, stale, {
         kind: 'text',
         text: 'オメガ',
+        messageId: 'm-11',
       });
 
       expect(r).toEqual({ replyMessages: [], completed: false });

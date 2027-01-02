@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// backup/backup.sh は pg_dump の前に、送信を取り消されたメッセージの本文を消し直す。
+// backup/backup.sh は pg_dump の前に、送信を取り消されたメッセージの本文とフォームの回答を消し直す。
 // 呼び出しを外す・順序を入れ替える・失敗を握りつぶすといった退行は、
 // 日次ジョブが成功して見えるため気づきにくい。
 // PATH の先頭に偽の psql / pg_dump / gcloud を置き、呼び出しの順序と終了コードを固定する。
@@ -81,10 +81,17 @@ describe('backup/backup.sh', () => {
 
     expect(result.status).toBe(0);
     expect(calls()).toEqual([
-      `psql postgresql://localhost/backup_test -X -v ON_ERROR_STOP=1 --single-transaction -f ${SQL_PATH}`,
+      `psql postgresql://localhost/backup_test -X -v ON_ERROR_STOP=1 -f ${SQL_PATH}`,
       'pg_dump',
       'gcloud cp',
     ]);
+  });
+
+  // SET LOCAL はトランザクションの外では警告が出るだけで効かず、psql は成功のまま終わる
+  it('消し直しの SQL は、1 文ずつコミットしても効く SET で時間の上限を決める', () => {
+    expect(readFileSync(SQL_PATH, 'utf8')).toMatch(
+      /^SET statement_timeout = '60s';$/m,
+    );
   });
 
   it('消し直しに失敗しても、バックアップをアップロードしてから非 0 で終了する', () => {

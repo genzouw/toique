@@ -1,12 +1,16 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import db from '../../db.js';
 import {
+  forms,
   lineChannels,
+  lineSessions,
+  lineUsers,
   inboundMessages,
   lineUnsentMessages,
+  submissions,
   tenants,
 } from '../../schema.js';
 import { handleLineEvent } from './event-handler.js';
@@ -83,30 +87,88 @@ async function recordUnsend(channelRowId: string, messageId: string) {
   });
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 /**
- * SQL を流した後の行を返す。SQL は全テナントの行が対象なので、
+ * SQL を流した直後に read で読んだ結果を返す。SQL は全テナントの行が対象なので、
  * 並行して動く他のテストの行を書き換えないよう、トランザクションを巻き戻す。
  */
-async function runEraseSql(): Promise<Map<string, Row>> {
+async function readAfterEraseSql<T>(read: (tx: Tx) => Promise<T>): Promise<T> {
   const rollback = new Error('rollback');
-  let rows: Row[] = [];
+  let result!: T;
   await db
     .transaction(async (tx) => {
       await tx.execute(sql.raw(ERASE_SQL));
-      for (const id of [channel.id, otherChannel.id]) {
-        rows = rows.concat(
-          await tx
-            .select()
-            .from(inboundMessages)
-            .where(eq(inboundMessages.lineChannelId, id)),
-        );
-      }
+      result = await read(tx);
       throw rollback;
     })
     .catch((error: unknown) => {
       if (error !== rollback) throw error;
     });
+  return result;
+}
+
+async function runEraseSql(): Promise<Map<string, Row>> {
+  const rows = await readAfterEraseSql((tx) =>
+    tx
+      .select()
+      .from(inboundMessages)
+      .where(
+        inArray(inboundMessages.lineChannelId, [channel.id, otherChannel.id]),
+      ),
+  );
   return new Map(rows.map((row) => [row.id, row]));
+}
+
+const ANSWERS = { name: '山田', phone: '090-1234-5678', color: 'red' };
+
+// 回答の消去に失敗した状態（取り消された回答が残った行）を、セッションと submissions に作る
+async function insertAnswers(
+  channelRowId: string,
+  answerMessageIds: Record<string, string>,
+) {
+  const lineUserId = `U-${randomUUID()}`;
+  const [user] = await db
+    .insert(lineUsers)
+    .values({ lineChannelId: channelRowId, lineUserId })
+    .returning();
+  const [form] = await db
+    .insert(forms)
+    .values({ tenantId, lineChannelId: channelRowId, name: 'f', schema: {} })
+    .returning();
+  const common = {
+    lineUserId: user!.id,
+    formId: form!.id,
+    answers: ANSWERS,
+    answerMessageIds,
+  };
+  await db.insert(lineSessions).values({
+    ...common,
+    currentStep: 'color',
+    status: 'completed',
+    expiresAt: new Date(),
+  });
+  await db.insert(submissions).values({ ...common, tenantId });
+  return { rowId: user!.id, lineUserId };
+}
+
+/** SQL を流した後の、セッションと submissions の回答を返す */
+async function answersAfterEraseSql(lineUserRowId: string) {
+  return readAfterEraseSql(async (tx) => {
+    const rows = [];
+    for (const table of [lineSessions, submissions]) {
+      rows.push(
+        ...(await tx
+          .select({
+            answers: table.answers,
+            answerMessageIds: table.answerMessageIds,
+          })
+          .from(table)
+          .where(eq(table.lineUserId, lineUserRowId))),
+      );
+    }
+    return rows;
+  });
 }
 
 describe('backup/erase-unsent-messages.sql', () => {
@@ -187,5 +249,92 @@ describe('backup/erase-unsent-messages.sql', () => {
     for (const before of [alreadyErased, inOtherChannel, notMessage]) {
       expect(rows.get(before.id)).toEqual(before);
     }
+  });
+
+  it('erases every unsent answer left in line_sessions and submissions', async () => {
+    const nameId = `m-${randomUUID()}`;
+    const phoneId = `m-${randomUUID()}`;
+    const user = await insertAnswers(channel.id, {
+      name: nameId,
+      phone: phoneId,
+    });
+    await recordUnsend(channel.id, nameId);
+    await recordUnsend(channel.id, phoneId);
+
+    const erased = {
+      answers: { name: null, phone: null, color: 'red' },
+      answerMessageIds: {},
+    };
+    expect(await answersAfterEraseSql(user.rowId)).toEqual([erased, erased]);
+  });
+
+  it('leaves the same answers as the erasure in the webhook handler', async () => {
+    const nameId = `m-${randomUUID()}`;
+    const phoneId = `m-${randomUUID()}`;
+    const messageIds = { name: nameId, phone: phoneId };
+    const bySql = await insertAnswers(channel.id, messageIds);
+    await recordUnsend(channel.id, phoneId);
+    const byHandler = await insertAnswers(otherChannel.id, messageIds);
+    await handleLineEvent(otherChannel, {
+      type: 'unsend',
+      webhookEventId: `wh-${randomUUID()}`,
+      source: { type: 'user', userId: byHandler.lineUserId },
+      timestamp: UNSENT_AT.getTime(),
+      unsend: { messageId: phoneId },
+    });
+
+    const expected = {
+      answers: { ...ANSWERS, phone: null },
+      answerMessageIds: { name: nameId },
+    };
+    expect(await answersAfterEraseSql(bySql.rowId)).toEqual([
+      expected,
+      expected,
+    ]);
+    expect(await answersAfterEraseSql(byHandler.rowId)).toEqual([
+      expected,
+      expected,
+    ]);
+  });
+
+  it('leaves answers whose unsend is recorded only in another channel', async () => {
+    const messageId = `m-${randomUUID()}`;
+    const user = await insertAnswers(otherChannel.id, { name: messageId });
+    await recordUnsend(channel.id, messageId);
+
+    const kept = { answers: ANSWERS, answerMessageIds: { name: messageId } };
+    expect(await answersAfterEraseSql(user.rowId)).toEqual([kept, kept]);
+  });
+
+  it('keeps an answer given again while the SQL waits for the row', async () => {
+    const messageId = `m-${randomUUID()}`;
+    const user = await insertAnswers(channel.id, { name: messageId });
+    await recordUnsend(channel.id, messageId);
+    const reanswered = {
+      answers: { name: '佐藤' },
+      answerMessageIds: { name: 'm-new' },
+    };
+
+    let pending!: ReturnType<typeof answersAfterEraseSql>;
+    await db.transaction(async (tx) => {
+      await tx
+        .update(lineSessions)
+        .set(reanswered)
+        .where(eq(lineSessions.lineUserId, user.rowId));
+      const [holder] = await tx.execute(sql`select pg_backend_pid() as pid`);
+      pending = answersAfterEraseSql(user.rowId);
+      // SQL がこのトランザクションのロックを待ち始めてからコミットする。
+      // pg_stat_activity はトランザクション内では内容が固定されるため、tx の外から見る
+      await vi.waitFor(async () => {
+        const waiting = await db.execute(
+          sql`select 1 from pg_stat_activity
+              where ${holder!.pid}::int = any(pg_blocking_pids(pid))`,
+        );
+        expect(waiting).toHaveLength(1);
+      });
+    });
+
+    const [session] = await pending;
+    expect(session).toEqual(reanswered);
   });
 });

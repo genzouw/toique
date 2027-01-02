@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, sql } from 'drizzle-orm';
 import db from '../../db.js';
 import {
   lineChannels,
@@ -12,9 +12,10 @@ import {
   submissions,
 } from '../../schema.js';
 import { handleLineEvent } from './event-handler.js';
-import { findActiveSession } from '../forms/engine.js';
+import { advanceSession, findActiveSession } from '../forms/engine.js';
 import { encodePostbackData } from '../forms/messages.js';
 import { logger } from '../logger.js';
+import { PLAN_LIMITS } from '../plan-config.js';
 import type {
   LineFollowEvent,
   LineMessageEvent,
@@ -24,10 +25,14 @@ import type {
 
 import { randomUUID } from 'node:crypto';
 
-// 並行した入力との競合を再現するため、findActiveSession だけを差し替えられるようにする。既定では本物を呼ぶ
+// 並行した入力や取り消しとの競合を再現するため、セッションを読む関数と進める関数を差し替えられるようにする。既定では本物を呼ぶ
 vi.mock('../forms/engine.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../forms/engine.js')>();
-  return { ...actual, findActiveSession: vi.fn(actual.findActiveSession) };
+  return {
+    ...actual,
+    findActiveSession: vi.fn(actual.findActiveSession),
+    advanceSession: vi.fn(actual.advanceSession),
+  };
 });
 
 const TEST_SECRET = 'sec';
@@ -1077,6 +1082,344 @@ describe('handleLineEvent (unsend)', () => {
       );
     expect(recorded).toHaveLength(1);
     expect(recorded[0]!.unsentAt).toEqual(UNSENT_AT);
+  });
+
+  describe('フォームの回答', () => {
+    // 自由入力の name・phone に続けて、選択肢の color を答えると完了するフォーム
+    const schema = {
+      startStep: 'name',
+      steps: {
+        name: { type: 'text', field: 'name', prompt: '名前', next: 'phone' },
+        phone: { type: 'text', field: 'phone', prompt: '電話', next: 'color' },
+        color: {
+          type: 'choice',
+          field: 'color',
+          prompt: '色',
+          choices: [{ label: '赤色', value: 'red', next: 'end' }],
+        },
+        end: { type: 'end', thanks: '完了' },
+      },
+    };
+
+    async function seedForm(channelRowId: string) {
+      const [form] = await db
+        .insert(forms)
+        .values({
+          tenantId: unsendTenantId,
+          lineChannelId: channelRowId,
+          name: 'Unsend Form',
+          status: 'published',
+          triggerKeyword: '開始',
+          schema,
+        })
+        .returning();
+      return form!;
+    }
+
+    /** テキストを 1 通送り、その message.id を返す */
+    async function send(
+      channel: typeof lineChannels.$inferSelect,
+      text: string,
+      userId = TEST_USER_ID,
+      id = `m-${randomUUID()}`,
+    ) {
+      await handleLineEvent(channel, {
+        ...messageEvent({ type: 'text', id, text }),
+        source: { type: 'user', userId },
+      });
+      return id;
+    }
+
+    async function storedSession(formId: string) {
+      const rows = await db
+        .select()
+        .from(lineSessions)
+        .where(eq(lineSessions.formId, formId));
+      expect(rows).toHaveLength(1);
+      return rows[0]!;
+    }
+
+    async function storedSubmissions(formId: string) {
+      return db
+        .select()
+        .from(submissions)
+        .where(eq(submissions.formId, formId));
+    }
+
+    function repliedTexts() {
+      const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
+      return fetchMock.mock.calls.map(
+        (call) => JSON.parse(call[1].body).messages[0].text as string,
+      );
+    }
+
+    it('入力中の回答のうち、取り消されたメッセージの項目だけを null にする', async () => {
+      const form = await seedForm(channelA.id);
+      await send(channelA, '開始');
+      // 同じ文字列の別の回答は消さない
+      const nameId = await send(channelA, '同じ文字列');
+      const phoneId = await send(channelA, '同じ文字列');
+
+      await handleLineEvent(channelA, unsendEvent(nameId));
+
+      const session = await storedSession(form.id);
+      expect(session.answers).toEqual({ name: null, phone: '同じ文字列' });
+      expect(session.answerMessageIds).toEqual({ phone: phoneId });
+      // 入力は続けられる
+      expect(session.status).toBe('in_progress');
+      expect(session.currentStep).toBe('color');
+    });
+
+    it('完了済みの回答も、セッションと submissions の両方から消す', async () => {
+      const form = await seedForm(channelA.id);
+      await send(channelA, '開始');
+      await send(channelA, '山田');
+      const phoneId = await send(channelA, '090-1234-5678');
+      await send(channelA, '赤色');
+
+      await handleLineEvent(channelA, unsendEvent(phoneId));
+      // 再送された unsend を処理しても結果は変わらない
+      await handleLineEvent(channelA, unsendEvent(phoneId));
+
+      const answers = { name: '山田', phone: null, color: 'red' };
+      expect((await storedSession(form.id)).answers).toEqual(answers);
+      const subs = await storedSubmissions(form.id);
+      expect(subs).toHaveLength(1);
+      expect(subs[0]!.answers).toEqual(answers);
+      expect(Object.keys(subs[0]!.answerMessageIds)).toEqual(['name']);
+    });
+
+    it('セッションが始め直された後でも、前に完了した回答から消す', async () => {
+      const form = await seedForm(channelA.id);
+      await send(channelA, '開始');
+      const firstNameId = await send(channelA, '山田');
+      await send(channelA, '090');
+      await send(channelA, '赤色');
+      await send(channelA, '開始');
+      await send(channelA, '佐藤');
+
+      await handleLineEvent(channelA, unsendEvent(firstNameId));
+
+      expect((await storedSession(form.id)).answers).toEqual({ name: '佐藤' });
+      const [sub] = await storedSubmissions(form.id);
+      expect(sub!.answers).toEqual({ name: null, phone: '090', color: 'red' });
+    });
+
+    it('受付上限を超えて submissions に登録されなかった回答も、セッションから消す', async () => {
+      const form = await seedForm(channelA.id);
+      await send(channelA, '開始');
+      const nameId = await send(channelA, '山田');
+      await send(channelA, '090');
+      const { lineUserId } = await storedSession(form.id);
+      const limit = PLAN_LIMITS.free.submissionsPerMonth;
+      await db.insert(submissions).values(
+        Array.from({ length: limit }, () => ({
+          tenantId: unsendTenantId,
+          formId: form.id,
+          lineUserId,
+          answers: {},
+        })),
+      );
+      await send(channelA, '赤色');
+      expect(await storedSubmissions(form.id)).toHaveLength(limit);
+
+      await handleLineEvent(channelA, unsendEvent(nameId));
+
+      const session = await storedSession(form.id);
+      expect(session.status).toBe('completed');
+      expect(session.answers).toEqual({
+        name: null,
+        phone: '090',
+        color: 'red',
+      });
+    });
+
+    it('別のチャネル・別の利用者の、同じ message.id の回答は消さない', async () => {
+      const formA = await seedForm(channelA.id);
+      const formB = await seedForm(channelB.id);
+      const messageId = `m-${randomUUID()}`;
+      await send(channelA, '開始', 'U-other');
+      await send(channelA, 'A の別の利用者', 'U-other', messageId);
+      await send(channelB, '開始');
+      await send(channelB, 'B の利用者', TEST_USER_ID, messageId);
+
+      await handleLineEvent(channelA, unsendEvent(messageId));
+
+      expect((await storedSession(formA.id)).answers).toEqual({
+        name: 'A の別の利用者',
+      });
+      expect((await storedSession(formB.id)).answers).toEqual({
+        name: 'B の利用者',
+      });
+    });
+
+    it.each([
+      ['回答', '090-1234-5678'],
+      ['キャンセル', 'キャンセル'],
+      ['別のフォームのトリガー', '別のフォーム'],
+    ])(
+      '先に取り消されたテキストは、%sとして扱わず返信もしない',
+      async (_, text) => {
+        vi.spyOn(console, 'info').mockImplementation(() => {});
+        const form = await seedForm(channelA.id);
+        await db.insert(forms).values({
+          tenantId: unsendTenantId,
+          lineChannelId: channelA.id,
+          name: 'Other Form',
+          status: 'published',
+          triggerKeyword: '別のフォーム',
+          schema,
+        });
+        await send(channelA, '開始');
+        const messageId = `m-${randomUUID()}`;
+
+        await handleLineEvent(channelA, unsendEvent(messageId));
+        await send(channelA, text, TEST_USER_ID, messageId);
+
+        // storedSession は、別のフォームのセッションが無いことも確かめる
+        const session = await storedSession(form.id);
+        expect(session.status).toBe('in_progress');
+        expect(session.currentStep).toBe('name');
+        expect(session.answers).toEqual({});
+        expect(repliedTexts()).toEqual(['名前']);
+      },
+    );
+
+    // message の処理が本文を保存してから回答を保存するまでの間に、unsend の処理が終わった状態を作る
+    function unsendBeforeAnswerIsSaved(messageId: string) {
+      vi.mocked(findActiveSession).mockImplementationOnce(async (...args) => {
+        const actual =
+          await vi.importActual<typeof import('../forms/engine.js')>(
+            '../forms/engine.js',
+          );
+        const active = await actual.findActiveSession(...args);
+        await handleLineEvent(channelA, unsendEvent(messageId));
+        return active;
+      });
+    }
+
+    it('回答を保存する直前に取り消されても、保存した回答を消してから次の質問を返す', async () => {
+      const form = await seedForm(channelA.id);
+      await send(channelA, '開始');
+      const messageId = `m-${randomUUID()}`;
+      unsendBeforeAnswerIsSaved(messageId);
+
+      await send(channelA, '山田', TEST_USER_ID, messageId);
+
+      const session = await storedSession(form.id);
+      expect(session.answers).toEqual({ name: null });
+      expect(session.answerMessageIds).toEqual({});
+      expect(repliedTexts()).toEqual(['名前', '電話']);
+    });
+
+    it('保存した回答の消去に失敗しても、エラーを記録して次の質問を返す', async () => {
+      await seedForm(channelA.id);
+      await send(channelA, '開始');
+      const messageId = `m-${randomUUID()}`;
+      const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
+      const failure = new Error('connection lost');
+      vi.mocked(advanceSession).mockImplementationOnce(async (...args) => {
+        const actual =
+          await vi.importActual<typeof import('../forms/engine.js')>(
+            '../forms/engine.js',
+          );
+        const outcome = await actual.advanceSession(...args);
+        // この後に最初に実行する select が、取り消しの記録の確認になる
+        vi.spyOn(db, 'select').mockImplementationOnce(() => {
+          throw failure;
+        });
+        return outcome;
+      });
+
+      await send(channelA, '山田', TEST_USER_ID, messageId);
+
+      expect(error).toHaveBeenCalledWith(
+        '[line-webhook] failed to erase an unsent answer',
+        { operation: 'line-webhook/erase-unsent-answer', err: failure },
+      );
+      expect(repliedTexts()).toEqual(['名前', '電話']);
+    });
+
+    type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+    /**
+     * hold が行をロックしている間に start を始める。start がロックを待ち始めてから、
+     * 同じトランザクションで beforeCommit を実行してコミットする
+     */
+    async function runWhileLocked(
+      hold: (tx: Tx) => Promise<unknown>,
+      start: () => Promise<void>,
+      beforeCommit?: (tx: Tx) => Promise<unknown>,
+    ) {
+      let pending!: Promise<void>;
+      await db.transaction(async (tx) => {
+        await hold(tx);
+        const [holder] = await tx.execute(sql`select pg_backend_pid() as pid`);
+        pending = start();
+        // pg_stat_activity はトランザクション内では内容が固定されるため、tx の外から見る
+        await vi.waitFor(async () => {
+          const waiting = await db.execute(
+            sql`select 1 from pg_stat_activity
+                where ${holder!.pid}::int = any(pg_blocking_pids(pid))`,
+          );
+          expect(waiting).toHaveLength(1);
+        });
+        await beforeCommit?.(tx);
+      });
+      await pending;
+    }
+
+    it('セッションの確定と並行した取り消しは、確定を待って submissions からも消す', async () => {
+      const form = await seedForm(channelA.id);
+      await send(channelA, '開始');
+      const nameId = await send(channelA, '山田');
+      const session = await storedSession(form.id);
+
+      // engine.ts の finalize と同じ順で書く。submissions への INSERT は外部キーで line_users の行もロックし、
+      // 取り消しの処理を手前で待たせるため、取り消しの処理がセッションの行を待ち始めた後に行う
+      await runWhileLocked(
+        (tx) =>
+          tx
+            .update(lineSessions)
+            .set({ status: 'completed' })
+            .where(eq(lineSessions.id, session.id)),
+        () => handleLineEvent(channelA, unsendEvent(nameId)),
+        (tx) =>
+          tx.insert(submissions).values({
+            tenantId: unsendTenantId,
+            formId: form.id,
+            lineUserId: session.lineUserId,
+            answers: session.answers,
+            answerMessageIds: session.answerMessageIds,
+          }),
+      );
+
+      expect((await storedSession(form.id)).answers).toEqual({ name: null });
+      const [sub] = await storedSubmissions(form.id);
+      expect(sub!.answers).toEqual({ name: null });
+    });
+
+    it('取り消しの処理が待つ間に答え直された項目は、新しい回答を消さない', async () => {
+      const form = await seedForm(channelA.id);
+      await send(channelA, '開始');
+      const nameId = await send(channelA, '山田');
+      const session = await storedSession(form.id);
+      const reanswered = {
+        answers: { name: '佐藤' },
+        answerMessageIds: { name: 'm-new' },
+      };
+
+      await runWhileLocked(
+        (tx) =>
+          tx
+            .update(lineSessions)
+            .set(reanswered)
+            .where(eq(lineSessions.id, session.id)),
+        () => handleLineEvent(channelA, unsendEvent(nameId)),
+      );
+
+      expect(await storedSession(form.id)).toMatchObject(reanswered);
+    });
   });
 
   it('throws when the unsend event has no messageId', async () => {

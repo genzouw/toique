@@ -5,6 +5,7 @@ import { api, type Submission, type FormListItem } from '../lib/api';
 import EmptyState from '../components/EmptyState';
 import ErrorAlert from '../components/ErrorAlert';
 import LoadingButton from '../components/LoadingButton';
+import UnsentNotice from '../components/UnsentNotice';
 
 const STATUS_LABEL: Record<Submission['status'], string> = {
   new: '新着',
@@ -285,7 +286,14 @@ function AnswerSummary({ answers }: { answers: Record<string, unknown> }) {
         <div key={key} className="contents">
           <dt className="text-xs text-slate-500">{key}</dt>
           <dd className="text-sm text-slate-900">
-            {typeof value === 'string' ? value : JSON.stringify(value)}
+            {/* null は、送信が取り消されて消去された回答 */}
+            {value === null ? (
+              <UnsentNotice />
+            ) : typeof value === 'string' ? (
+              value
+            ) : (
+              JSON.stringify(value)
+            )}
           </dd>
         </div>
       ))}

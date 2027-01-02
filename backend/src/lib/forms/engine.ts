@@ -30,11 +30,10 @@ function sessionExpiresAt(now: Date): Date {
   return new Date(now.getTime() + SESSION_TTL_HOURS * 60 * 60 * 1000);
 }
 
-export type AdvanceInput = {
-  kind: 'text' | 'postback';
-  text?: string;
-  postbackData?: string;
-};
+export type AdvanceInput =
+  // messageId は、送信が取り消されたときに回答を引くために、自由入力の回答と一緒に保存する
+  | { kind: 'text'; text: string; messageId: string }
+  | { kind: 'postback'; postbackData: string };
 
 export type EngineOutcome = {
   replyMessages: LineMessage[];
@@ -89,6 +88,7 @@ export async function startSession(
       formId: form.id,
       currentStep: schema.startStep,
       answers: {},
+      answerMessageIds: {},
       status: 'in_progress',
       expiresAt,
     })
@@ -97,6 +97,7 @@ export async function startSession(
       set: {
         currentStep: sql`case when ${resumable} then ${lineSessions.currentStep} else ${schema.startStep} end`,
         answers: sql`case when ${resumable} then ${lineSessions.answers} else '{}'::jsonb end`,
+        answerMessageIds: sql`case when ${resumable} then ${lineSessions.answerMessageIds} else '{}'::jsonb end`,
         startedAt: sql`case when ${resumable} then ${lineSessions.startedAt} else now() end`,
         status: 'in_progress',
         updatedAt: sql`now()`,
@@ -110,7 +111,7 @@ export async function startSession(
   if (step?.type === 'end' && session.currentStep === schema.startStep) {
     // startStep が end のケースは異例だが、完了として扱う。残した行のステップが startStep で、
     // スキーマの差し替えで end になった場合もここに入り、残した回答は使わず空の回答で登録する
-    return finalize(lineUser, form, session.currentStep, {}, step);
+    return finalize(lineUser, form, session.currentStep, null, step);
   }
   // 残したステップが、スキーマの差し替えで消えた・end になった（startStep が end になった場合は上で完了にする）
   if (!step || step.type === 'end') {
@@ -154,16 +155,20 @@ function matchChoice(
   stepId: string,
   input: AdvanceInput,
 ): Choice | undefined {
-  if (input.kind === 'postback' && input.postbackData) {
+  if (input.kind === 'postback') {
     const parsed = parsePostbackData(input.postbackData);
     if (parsed?.stepId !== stepId) return undefined;
     return step.choices.find((c) => c.value === parsed.value);
   }
-  if (input.kind === 'text' && input.text) {
-    return matchTextChoice(step.choices, input.text);
-  }
-  return undefined;
+  return input.text ? matchTextChoice(step.choices, input.text) : undefined;
 }
+
+type Answer = {
+  field: string;
+  value: string;
+  // 自由入力なら、その回答を送った LINE の message.id。選択肢の回答は null
+  messageId: string | null;
+};
 
 /**
  * 入力を現在の step への回答として解釈する。解釈できなければ undefined を返す。
@@ -172,11 +177,39 @@ function resolveAnswer(
   step: Exclude<FormStep, { type: 'end' }>,
   stepId: string,
   input: AdvanceInput,
-): { value: string; next: string | null | undefined } | undefined {
-  if (step.type === 'choice') return matchChoice(step, stepId, input);
+): { answer: Answer; next: string } | undefined {
+  if (step.type === 'choice') {
+    const choice = matchChoice(step, stepId, input);
+    return (
+      choice && {
+        answer: { field: step.field, value: choice.value, messageId: null },
+        next: choice.next,
+      }
+    );
+  }
 
-  const text = input.kind === 'text' ? input.text?.trim() : undefined;
-  return text ? { value: text, next: step.next } : undefined;
+  if (input.kind !== 'text') return undefined;
+  const value = input.text.trim();
+  if (!value) return undefined;
+  return {
+    answer: { field: step.field, value, messageId: input.messageId },
+    next: step.next,
+  };
+}
+
+/**
+ * line_sessions の回答に 1 件を書き足す更新。
+ * 読んだ時点の answers を丸ごと書き戻すと、その間に送信の取り消しで消した回答が元に戻るため、行の今の値に書き足す。
+ * 同じ項目を選択肢で答え直したときは message.id の対応を外す。残すと、前の自由入力の取り消しで選択肢の回答が消える。
+ */
+function appendAnswer({ field, value, messageId }: Answer) {
+  return {
+    answers: sql`${lineSessions.answers} || ${JSON.stringify({ [field]: value })}::jsonb`,
+    answerMessageIds:
+      messageId === null
+        ? sql`${lineSessions.answerMessageIds} - ${field}::text`
+        : sql`${lineSessions.answerMessageIds} || ${JSON.stringify({ [field]: messageId })}::jsonb`,
+  };
 }
 
 /**
@@ -200,8 +233,8 @@ export async function advanceSession(
     return { replyMessages: [], completed: true };
   }
 
-  const answer = resolveAnswer(currentStep, session.currentStep, input);
-  if (!answer) {
+  const resolved = resolveAnswer(currentStep, session.currentStep, input);
+  if (!resolved) {
     // 意図が解決できない場合のみ同じ質問を再送
     return {
       replyMessages: buildStepMessages(session.currentStep, currentStep),
@@ -209,11 +242,7 @@ export async function advanceSession(
     };
   }
 
-  const answers = {
-    ...(session.answers as Record<string, unknown>),
-    [currentStep.field]: answer.value,
-  };
-  const nextStepId = answer.next;
+  const { answer, next: nextStepId } = resolved;
 
   // 行き先の無い next は API の検証で弾くが、検証を足す前に保存されたフォームには残り得る
   const nextStep = nextStepId ? getStep(schema, nextStepId) : null;
@@ -222,7 +251,7 @@ export async function advanceSession(
   }
 
   if (nextStep.type === 'end') {
-    return finalize(lineUser, form, session.currentStep, answers, nextStep);
+    return finalize(lineUser, form, session.currentStep, answer, nextStep);
   }
 
   // 同じセッションへの入力が並行して届いたときは、読んだ時点のステップのまま残っている場合だけ進める。
@@ -231,7 +260,7 @@ export async function advanceSession(
     .update(lineSessions)
     .set({
       currentStep: nextStepId,
-      answers,
+      ...appendAnswer(answer),
       updatedAt: sql`now()`,
       expiresAt: sessionExpiresAt(now),
     })
@@ -297,13 +326,25 @@ async function abandonForChangedForm(
   };
 }
 
+/**
+ * 最後の回答を書き足してセッションを completed にし、回答を登録する。
+ * lastAnswer が null なら、セッションに残っている回答を使わず、空の回答で登録する。
+ */
 async function finalize(
   lineUser: LineUser,
   form: Form,
   expectedStep: string,
-  answers: Record<string, unknown>,
+  lastAnswer: Answer | null,
   endStep: Extract<FormStep, { type: 'end' }>,
 ): Promise<EngineOutcome> {
+  const completed = {
+    status: 'completed' as const,
+    ...(lastAnswer
+      ? appendAnswer(lastAnswer)
+      : { answers: {}, answerMessageIds: {} }),
+    updatedAt: sql`now()`,
+  };
+
   // サブミッション数クォータチェック (fail-open: エラー時は許可)
   // トランザクションの外で済ませ、トランザクション中に別のプール接続を取らないようにする
   let quotaExceeded = false;
@@ -330,7 +371,7 @@ async function finalize(
   if (quotaExceeded) {
     const closed = await db
       .update(lineSessions)
-      .set({ status: 'completed', answers, updatedAt: sql`now()` })
+      .set(completed)
       .where(sessionAtStep(lineUser, form, expectedStep))
       .returning({ id: lineSessions.id });
     if (closed.length === 0) return superseded(lineUser, form, expectedStep);
@@ -348,22 +389,22 @@ async function finalize(
   // セッションを completed にできた入力だけが回答を登録する。
   // 同じトランザクションにまとめ、片方だけが残る状態を作らない。
   const finalized = await db.transaction(async (tx) => {
-    const closed = await tx
+    const [closed] = await tx
       .update(lineSessions)
-      .set({
-        status: 'completed',
-        answers,
-        updatedAt: sql`now()`,
-      })
+      .set(completed)
       .where(sessionAtStep(lineUser, form, expectedStep))
-      .returning({ id: lineSessions.id });
-    if (closed.length === 0) return false;
+      .returning({
+        answers: lineSessions.answers,
+        answerMessageIds: lineSessions.answerMessageIds,
+      });
+    if (!closed) return false;
 
     await tx.insert(submissions).values({
       tenantId: form.tenantId,
       formId: form.id,
       lineUserId: lineUser.id,
-      answers,
+      answers: closed.answers,
+      answerMessageIds: closed.answerMessageIds,
       status: 'new',
     });
     return true;
