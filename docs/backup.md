@@ -34,14 +34,14 @@ LINE の送信取り消しを記録した後に消去だけが失敗すると、
 
 すべてのリソースは `infra/main.ts` で CDKTF により管理されています。
 
-| リソース                                          | 説明                                              |
-| ------------------------------------------------- | ------------------------------------------------- |
-| `ServiceAccount (backup-job)`                     | Cloud Run Jobs 用サービスアカウント               |
-| `ProjectIamMember (storage.objectCreator)`        | GCS 書き込み権限                                  |
-| `ProjectIamMember (secretmanager.secretAccessor)` | Secret Manager 読み取り権限                       |
-| `CloudRunV2Job (db-backup)`                       | バックアップジョブ定義                            |
-| `CloudSchedulerJob (db-backup-daily)`             | 定期実行スケジューラ                              |
-| `StorageBucket (db-backups)`                      | バックアップファイル保存先（30 日ライフサイクル） |
+| リソース                                                      | 説明                                                      |
+| ------------------------------------------------------------- | --------------------------------------------------------- |
+| `ServiceAccount (backup-job)`                                 | Cloud Run Jobs 用サービスアカウント                       |
+| `StorageBucketIamMember (storage.objectCreator)`              | GCS 書き込み権限（バックアップ用バケットのみ）            |
+| `SecretManagerSecretIamMember (secretmanager.secretAccessor)` | Secret Manager 読み取り権限（`BACKUP_DATABASE_URL` のみ） |
+| `CloudRunV2Job (db-backup)`                                   | バックアップジョブ定義                                    |
+| `CloudSchedulerJob (db-backup-daily)`                         | 定期実行スケジューラ                                      |
+| `StorageBucket (db-backups)`                                  | バックアップファイル保存先（30 日ライフサイクル）         |
 
 ### デプロイ手順
 
@@ -208,7 +208,3 @@ POSTGRES_PASSWORD=toique \
 POSTGRES_DB=toique \
 bash backup/restore-test.sh
 ```
-
-## 本番環境への展開
-
-> **注意**: この仕組みはローカル/検証環境向けです。本番環境では Cloud Run Jobs + Cloud Scheduler での定期実行、または Cloud SQL の自動バックアップ/PITR の利用を推奨します。
