@@ -71,6 +71,17 @@ class MyStack extends TerraformStack {
       { envName: 'DATABASE_URL', secretName: 'BACKUP_DATABASE_URL' },
     ] as const;
 
+    // Cloud Run service (toique-backend) が参照するシークレットの Secret Manager 上の名前。
+    // deploy.yml の「Build Cloud Run secrets mapping」の対応表と揃える。
+    const backendSecretNames = [
+      'DATABASE_URL',
+      'BETTER_AUTH_SECRET',
+      'STRIPE_SECRET_KEY',
+      'STRIPE_WEBHOOK_SECRET',
+      'RESEND_API_KEY',
+      'ADMIN_PASSWORD',
+    ] as const;
+
     new GoogleProvider(this, 'Google', {
       project: projectId,
       region: region,
@@ -133,6 +144,31 @@ class MyStack extends TerraformStack {
         role: 'roles/secretmanager.secretAccessor',
         member: `serviceAccount:${backupSa.email}`,
       });
+    });
+
+    // --- backend 用サービスアカウント ---
+    // Cloud Run service (toique-backend) をデフォルトの Compute Engine SA から切り替える先。
+    // deploy.yml での指定はまだ切り替えていない (#1402)。
+    // 権限は、toique-backend が参照するシークレットの読み取りだけを付ける。
+    const backendSa = new ServiceAccount(this, 'backend-sa', {
+      accountId: 'backend-service',
+      displayName: 'Backend Cloud Run Service',
+      project: projectId,
+    });
+
+    // シークレット本体は CDKTF で管理していないため、先に作成しておく必要がある
+    // (docs/fork-setup.md の 3-5)。
+    backendSecretNames.forEach((secretName) => {
+      new SecretManagerSecretIamMember(
+        this,
+        `backend-sa-secret-${secretName}`,
+        {
+          project: projectId,
+          secretId: secretName,
+          role: 'roles/secretmanager.secretAccessor',
+          member: `serviceAccount:${backendSa.email}`,
+        },
+      );
     });
 
     // --- Cloud Run Jobs ---
@@ -318,6 +354,13 @@ class MyStack extends TerraformStack {
     // db-backup Cloud Run Job の runtime である backupSa に対しても attach 権限が必要。
     new ServiceAccountIamMember(this, 'github-deployer-backup-sa-user', {
       serviceAccountId: backupSa.name,
+      role: 'roles/iam.serviceAccountUser',
+      member: `serviceAccount:${githubDeployerSa.email}`,
+    });
+
+    // backend 専用の SA を runtime に指定してデプロイするための attach 権限。
+    new ServiceAccountIamMember(this, 'github-deployer-backend-sa-user', {
+      serviceAccountId: backendSa.name,
       role: 'roles/iam.serviceAccountUser',
       member: `serviceAccount:${githubDeployerSa.email}`,
     });

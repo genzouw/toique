@@ -167,6 +167,8 @@ jobs:
       # Cloud Run の secrets 入力は行末コメントを受け付けない (値の一部になる) ため、
       # free-policy の行内マーカーを付けられるよう、対応表をシェルで組み立てる。
       # 値は Secret Manager 上の名前の対応付けだけで、CI は秘密値を扱わない。
+      # Secret を足すときは infra/main.ts の backendSecretNames にも足し、
+      # マージ前に infra/ で ./bin/cdktf deploy する。
       - id: cloud-run-secrets
         name: Build Cloud Run secrets mapping
         run: | # pragma: allowlist secret
