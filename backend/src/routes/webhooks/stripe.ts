@@ -2,14 +2,15 @@ import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import db from '../../db.js';
 import { tenants } from '../../schema.js';
-import { stripe } from '../../lib/stripe.js';
+import {
+  isTerminated,
+  LOCKED_REQUEST_OPTIONS,
+  stripe,
+} from '../../lib/stripe.js';
 import { logger } from '../../lib/logger.js';
 import type Stripe from 'stripe';
 
 const app = new Hono();
-
-// 行ロックと DB 接続を保持したまま呼ぶため、Stripe の応答を長く待たず、クライアント内でも再試行しない
-const LOCKED_REQUEST_OPTIONS = { timeout: 5000, maxNetworkRetries: 0 };
 
 /** サブスクリプションの status に対応するテナントの更新内容。変えない status は undefined */
 function billingChangeFor(
@@ -35,6 +36,38 @@ const ENDED_STATUSES: Stripe.Subscription.Status[] = [
   'incomplete_expired',
 ];
 
+/**
+ * 保存先を上書きされた契約が終了していなければ、二重請求としてエラーログに残す。
+ * どちらの契約を残すかと返金の要否は人が判断するため、自動では解約しない
+ */
+async function reportDuplicateSubscription(ids: {
+  tenantId: string;
+  previousSubscriptionId: string;
+  subscriptionId: string;
+}) {
+  try {
+    const { status } = await stripe.subscriptions.retrieve(
+      ids.previousSubscriptionId,
+      undefined,
+      { timeout: 5000 },
+    );
+    // 解約の Webhook が遅れただけの再契約では、前の契約は終了している
+    if (isTerminated(status)) return;
+    logger.error('[stripe-webhook] duplicate subscription', {
+      operation: 'stripe-webhook/duplicate-subscription',
+      previousStatus: status,
+      ...ids,
+    });
+  } catch (err) {
+    // 契約の反映は済んでいるため、確認の失敗で Webhook を失敗させない
+    logger.error('[stripe-webhook] duplicate subscription check failed', {
+      operation: 'stripe-webhook/duplicate-subscription-check',
+      err,
+      ...ids,
+    });
+  }
+}
+
 /** checkout.session.completed を受けてテナントを pro にする */
 async function applyCheckoutCompleted(session: Stripe.Checkout.Session) {
   const tenantId = session.metadata?.tenantId;
@@ -47,12 +80,12 @@ async function applyCheckoutCompleted(session: Stripe.Checkout.Session) {
     // customer.subscription.updated と同じく、テナントの行をロックして
     // status の取得から更新までを直列化する。
     const [t] = await tx
-      .select({ id: tenants.id })
+      .select({ previousSubscriptionId: tenants.stripeSubscriptionId })
       .from(tenants)
       .where(eq(tenants.id, tenantId))
       .limit(1)
       .for('no key update');
-    if (!t) return false;
+    if (!t) return undefined;
     // 解約後に再送されたイベントで pro に戻さないよう、現在の status を取得する。
     // 取得に失敗した場合は 500 を返し、Stripe の再送に任せる。
     const { status } = await stripe.subscriptions.retrieve(
@@ -60,19 +93,27 @@ async function applyCheckoutCompleted(session: Stripe.Checkout.Session) {
       undefined,
       LOCKED_REQUEST_OPTIONS,
     );
-    if (ENDED_STATUSES.includes(status)) return false;
+    if (ENDED_STATUSES.includes(status)) return undefined;
     await tx
       .update(tenants)
       .set({ plan: 'pro', stripeSubscriptionId: subscriptionId })
       .where(eq(tenants.id, tenantId));
-    return true;
+    return t;
   });
-  if (upgraded) {
-    logger.info(`Tenant ${tenantId} upgraded to pro`);
-  } else {
+  if (!upgraded) {
     logger.info(
       `Tenant ${tenantId} not upgraded: tenant missing or subscription ${subscriptionId} ended`,
     );
+    return;
+  }
+  logger.info(`Tenant ${tenantId} upgraded to pro`);
+  const { previousSubscriptionId } = upgraded;
+  if (previousSubscriptionId && previousSubscriptionId !== subscriptionId) {
+    await reportDuplicateSubscription({
+      tenantId,
+      previousSubscriptionId,
+      subscriptionId,
+    });
   }
 }
 

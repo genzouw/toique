@@ -36,6 +36,7 @@ vi.mock('../../auth/better-auth.js', () => ({
 const { default: app } = await import('../../index.js');
 const { default: db } = await import('../../db.js');
 const { stripe } = await import('../../lib/stripe.js');
+const { logger } = await import('../../lib/logger.js');
 
 const signer = new Stripe('sk_test_dummy');
 
@@ -167,6 +168,108 @@ describe('POST /webhooks/stripe', () => {
         expect(await billingState(target.id)).toEqual(FREE);
       },
     );
+
+    describe('別の契約の ID が保存されているとき', () => {
+      // 新しい契約は active とし、前の契約の照会だけを差し替える
+      async function completeSecondCheckout(
+        previous: () => Promise<{ status: Stripe.Subscription.Status }>,
+      ) {
+        const target = await createTenant('pro');
+        const subscriptionId = `sub_${randomUUID()}`;
+        vi.spyOn(stripe.subscriptions, 'retrieve').mockImplementation(
+          async (id) =>
+            (id === target.subscriptionId
+              ? await previous()
+              : { status: 'active' }) as Stripe.Response<Stripe.Subscription>,
+        );
+        const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
+
+        await deliver('checkout.session.completed', {
+          metadata: { tenantId: target.id },
+          subscription: subscriptionId,
+        });
+
+        expect(await billingState(target.id)).toEqual(pro(subscriptionId));
+        return {
+          error,
+          ids: {
+            tenantId: target.id,
+            previousSubscriptionId: target.subscriptionId,
+            subscriptionId,
+          },
+        };
+      }
+
+      it.each([
+        'active',
+        'trialing',
+        'past_due',
+        'unpaid',
+        'paused',
+        'incomplete',
+      ] as const)(
+        '前の契約の status が %s なら、二重契約をエラーログに残す',
+        async (status) => {
+          const { error, ids } = await completeSecondCheckout(async () => ({
+            status,
+          }));
+
+          expect(error.mock.calls).toEqual([
+            [
+              '[stripe-webhook] duplicate subscription',
+              {
+                operation: 'stripe-webhook/duplicate-subscription',
+                previousStatus: status,
+                ...ids,
+              },
+            ],
+          ]);
+        },
+      );
+
+      it.each(['canceled', 'incomplete_expired'] as const)(
+        '前の契約の status が %s なら、再契約としてエラーログを残さない',
+        async (status) => {
+          const { error } = await completeSecondCheckout(async () => ({
+            status,
+          }));
+
+          expect(error).not.toHaveBeenCalled();
+        },
+      );
+
+      it('前の契約を確認できなくても契約は反映し、確認できなかったことをエラーログに残す', async () => {
+        const err = new Error('stripe unavailable');
+        const { error, ids } = await completeSecondCheckout(async () => {
+          throw err;
+        });
+
+        expect(error.mock.calls).toEqual([
+          [
+            '[stripe-webhook] duplicate subscription check failed',
+            {
+              operation: 'stripe-webhook/duplicate-subscription-check',
+              err,
+              ...ids,
+            },
+          ],
+        ]);
+      });
+    });
+
+    it('同じ契約のイベントが再送されても、二重契約として扱わない', async () => {
+      const target = await createTenant('pro');
+      currentStatus('active');
+      const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
+
+      await deliver('checkout.session.completed', {
+        metadata: { tenantId: target.id },
+        subscription: target.subscriptionId,
+      });
+
+      expect(error).not.toHaveBeenCalled();
+      expect(await billingState(target.id)).toEqual(pro(target.subscriptionId));
+    });
 
     it('現在の status を取得できなければ 500 を返し、テナントを変えない', async () => {
       const target = await createTenant('free');
