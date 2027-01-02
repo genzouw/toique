@@ -12,9 +12,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(dirname "${SCRIPT_DIR}")"
 cd "${INFRA_DIR}"
 
-# cdktn-cli のバージョンは @cdktn/provider-google が要求する cdktn ^0.23 系に合わせる。
+# cdktn-cli のバージョンは @cdktn/provider-google が要求する cdktn ^0.25 系に合わせる。
 # 環境変数で上書き可能にして将来のメジャー更新時の検証を簡単にする。
-readonly CDKTN_CLI_VERSION="${CDKTN_CLI_VERSION:-0.23}"
+readonly CDKTN_CLI_VERSION="${CDKTN_CLI_VERSION:-0.25}"
 
 usage() {
   cat <<'USAGE'
@@ -31,7 +31,7 @@ Subcommands:
   help                           このヘルプを表示
 
 必須環境:
-  - Node.js >= 20.16
+  - Node.js >= 22.23.4
   - infra/ で 'npm ci' 済み (node_modules が存在すること)
   - GCP 認証 (synth 以外で必須):
       * gcloud auth application-default login          ローカル開発
@@ -39,7 +39,7 @@ Subcommands:
       * Workload Identity Federation                    GitHub Actions
 
 環境変数:
-  CDKTN_CLI_VERSION   使用する cdktn-cli のバージョン (default: 0.23)
+  CDKTN_CLI_VERSION   使用する cdktn-cli のバージョン (default: 0.25)
 
 注意:
   - Terraform state は GCS バケット (環境変数 TF_STATE_BUCKET) で管理します。
@@ -55,7 +55,7 @@ abort() {
 
 require_npx() {
   command -v npx >/dev/null 2>&1 \
-    || abort "npx が見つかりません。Node.js >= 20.16 をインストールしてください。"
+    || abort "npx が見つかりません。Node.js >= 22.23.4 をインストールしてください。"
 }
 
 require_node_modules() {

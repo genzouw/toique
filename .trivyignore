@@ -1,7 +1,3 @@
 # Trivy ignore list
 #
 # exp は infra/osv-scanner.toml の effectiveUntil と同じ日にし、同時に再評価する。
-
-# fflate (0.8.2): unzipSync の無限ループ。cdktn に同梱され overrides で差し替えられない。
-# cdktn が呼ぶのは zipSync だけ。Google provider のメジャー更新で cdktn 0.24 以降へ上げて解消する。
-CVE-2026-45820 exp:2027-06-30
