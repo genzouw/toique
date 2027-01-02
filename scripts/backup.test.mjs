@@ -81,10 +81,17 @@ describe('backup/backup.sh', () => {
 
     expect(result.status).toBe(0);
     expect(calls()).toEqual([
-      `psql postgresql://localhost/backup_test -X -v ON_ERROR_STOP=1 --single-transaction -f ${SQL_PATH}`,
+      `psql postgresql://localhost/backup_test -X -v ON_ERROR_STOP=1 -f ${SQL_PATH}`,
       'pg_dump',
       'gcloud cp',
     ]);
+  });
+
+  // SET LOCAL はトランザクションの外では警告が出るだけで効かず、psql は成功のまま終わる
+  it('消し直しの SQL は、1 文ずつコミットしても効く SET で時間の上限を決める', () => {
+    expect(readFileSync(SQL_PATH, 'utf8')).toMatch(
+      /^SET statement_timeout = '60s';$/m,
+    );
   });
 
   it('消し直しに失敗しても、バックアップをアップロードしてから非 0 で終了する', () => {

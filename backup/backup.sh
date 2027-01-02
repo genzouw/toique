@@ -45,8 +45,9 @@ BACKUP_FILEPATH="/tmp/${BACKUP_FILENAME}"
 # 送信を取り消されたメッセージのうち、本文の消去に失敗して残ったものを消し直す。
 # 取り消された本文がダンプに入らないよう、pg_dump より前に実行する。
 # 失敗してもバックアップは取得し、アップロードの後に非 0 で終了する。
+# 後の文の失敗で、先に済んだ消去まで巻き戻さないよう、--single-transaction を付けずに 1 文ずつコミットする。
 ERASE_FAILED=0
-if ! psql "${DATABASE_URL}" -X -v ON_ERROR_STOP=1 --single-transaction \
+if ! psql "${DATABASE_URL}" -X -v ON_ERROR_STOP=1 \
   -f "$(dirname "$0")/erase-unsent-messages.sql"; then
   echo "Error: failed to erase unsent messages. Continuing with the backup." >&2
   ERASE_FAILED=1

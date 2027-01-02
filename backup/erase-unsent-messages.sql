@@ -2,8 +2,9 @@
 -- Webhook の処理で記録の後の消去だけが失敗すると、そのイベントはやり直されないため、backup.sh がダンプの前に実行する。
 -- 消す条件と消した後の形は backend/src/lib/line/event-handler.ts の eraseUnsentMessage・eraseUnsentAnswers と揃える。
 
--- ロック待ちなどで止まったまま、後に続くバックアップの時間を使い切らないようにする
-SET LOCAL statement_timeout = '60s';
+-- ロック待ちなどで止まったまま、後に続くバックアップの時間を使い切らないようにする。
+-- backup.sh は 1 文ずつコミットするため、トランザクションの中でしか効かない SET LOCAL は使わない
+SET statement_timeout = '60s';
 
 -- メッセージの本文。unsent_at がある行は消去済みなので対象にしない
 UPDATE inbound_messages AS i
