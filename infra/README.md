@@ -8,11 +8,12 @@ CDK Terrain (cdktn, TypeScript) で書かれた GCP インフラ定義。CDK Ter
 - `db-backup` Cloud Run Job（pg_dump 実行）
 - `db-backup-daily` Cloud Scheduler（毎日 3:00 JST 起動）
 - `backup-job@<PROJECT_ID>.iam.gserviceaccount.com` SA とその IAM 設定（`roles/run.invoker` は `db-backup` Job リソース限定で付与）
+- `backend-service@<PROJECT_ID>.iam.gserviceaccount.com` SA とその IAM 設定（`toique-backend` が参照する Secret の読み取りだけを付与。Secret 本体は管理対象外で、先に作成しておく）
 - `github-pool` Workload Identity Pool
 - `github-provider` Workload Identity Pool Provider（OIDC、`attribute_condition` で `repository` × `ref` をガード）
 - `github-deployer@<PROJECT_ID>.iam.gserviceaccount.com` SA とその IAM 設定
 - WIF → SA binding（`principal://` subject で `repo:<owner>/<repo>:ref:refs/heads/main` のみ許可）
-- runtime SA への `roles/iam.serviceAccountUser` 個別 binding（Compute default SA + `backup-job`）
+- runtime SA への `roles/iam.serviceAccountUser` 個別 binding（Compute default SA + `backup-job` + `backend-service`）
 
 ## 必要な環境変数
 

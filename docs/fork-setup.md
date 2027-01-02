@@ -123,6 +123,8 @@ gcloud artifacts repositories set-cleanup-policies $ARTIFACT_REPO \
 
 WIF Pool / Provider / `github-deployer` SA / SA への IAM 設定 / WIF→SA binding は `infra/main.ts` で IaC 化されている。詳細手順は `infra/README.md` を参照。
 
+先に [3-5](#3-5-secret-manager-本番値) のシークレットを作成する。`infra/main.ts` は backend 用 SA にシークレットの読み取り権限を付けるため、シークレットが無いと `./bin/cdktf deploy` が失敗する。
+
 ```bash
 cd infra
 npm ci
