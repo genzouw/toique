@@ -230,6 +230,8 @@ done
 6. Stripe ダッシュボードの [Checkout と Payment Links の設定](https://dashboard.stripe.com/settings/checkout#subscriptions) で、顧客のサブスクリプションを 1 つに制限する設定を有効にし、転送先に自社サイトの `https://<フロントエンドのドメイン>/dashboard` を指定する（[Stripe のドキュメント](https://docs.stripe.com/payments/checkout/limit-subscriptions)）。二重契約はバックエンドが申し込みのたびに防ぐため、この設定はその備えである。テスト環境で動作を確かめてから、live mode で設定する
    - 同じ Stripe アカウントで別のサービスのサブスクリプションを売っている場合は有効にしない。Stripe のドキュメントに、対象の商品を限定する方法の記載が無い
    - それでも二重契約ができると、バックエンドが `[stripe-webhook] duplicate subscription` をエラーログに残す（[通知の受け取り方](error-notification.md)）。Stripe で 2 つの契約を確かめ、ログの `previousSubscriptionId` の契約を解約し、必要なら返金する。`subscriptionId` の契約を解約すると、テナントは `free` に戻る
+     - 対応を終えたら、Error Reporting のグループを[解決済みにする](error-notification.md#通知が届いた後は対応を終えたグループを解決済みにする)。この対応はデプロイが要らない。グループはテナントをまたいで共通のため、未解決のままにすると次の二重契約が通知されない
+     - `[stripe-webhook] duplicate subscription check failed` が通知されたら、ログの `previousSubscriptionId` の契約を Stripe で確かめる。Webhook は成功を返すため、再送による再確認は無い。契約が終了（`canceled` か `incomplete_expired`）していなければ、上と同じく対応する。確認を終えたら、こちらのグループも解決済みにする
 
 ## 6. フロントエンド env (build 時に必要)
 
