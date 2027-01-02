@@ -17,12 +17,18 @@ Cloud Scheduler (0 3 * * *) → Cloud Run Jobs → pg_dump → GCS バケット
 
 ## 取り消されたメッセージの消し直し
 
-LINE の送信取り消しを記録した後、`inbound_messages` の本文の消去だけが失敗すると、DB に本文が残ります。
-`backup/backup.sh` は `pg_dump` の前に `backup/erase-unsent-messages.sql` を実行し、残った本文を消します。
+LINE の送信取り消しを記録した後に消去だけが失敗すると、DB に次の内容が残ります。
+`backup/backup.sh` は `pg_dump` の前に `backup/erase-unsent-messages.sql` を実行し、残った内容を消します。
 
-- `BACKUP_DATABASE_URL` のロールには、`inbound_messages` の `SELECT` と `UPDATE`、`line_unsent_messages` の `SELECT` が必要です。
+- `inbound_messages` に保存したメッセージの本文
+- `line_sessions` と `submissions` に保存した、フォームの自由入力の回答
+
+消し直しの条件と、失敗したときの動作は次のとおりです。
+
+- `BACKUP_DATABASE_URL` のロールには、`inbound_messages`・`line_sessions`・`submissions` の `SELECT` と `UPDATE`、`line_users`・`line_unsent_messages` の `SELECT` が必要です。
+- 消し直しは、メッセージの本文、`line_sessions` の回答、`submissions` の回答の順に、1 文ずつコミットします。途中の文が失敗しても、それより前の文による消去は取り消されません。失敗した文と、その後の文が対象にする内容は、消えないままダンプに入ります。
 - 消し直しに失敗した場合も、バックアップは取得してアップロードします。その後ジョブは非 0 で終了します。Cloud Run Jobs の再試行でジョブ全体がやり直されるため、同じ日のバックアップが複数できることがあります。
-- 消し直しより前に取得したバックアップに含まれる本文は、取得から約 37 日残ります。ライフサイクルが 30 日で削除したファイルも、GCS の [soft delete](https://docs.cloud.google.com/storage/docs/soft-delete)（削除したファイルを一定期間は復元できる機能）により、さらに 7 日保持されるためです。soft delete の期間は `infra/main.ts` で指定しておらず、GCS の既定値です。
+- 消し直しより前に取得したバックアップに含まれる本文と回答は、取得から約 37 日残ります。ライフサイクルが 30 日で削除したファイルも、GCS の [soft delete](https://docs.cloud.google.com/storage/docs/soft-delete)（削除したファイルを一定期間は復元できる機能）により、さらに 7 日保持されるためです。soft delete の期間は `infra/main.ts` で指定しておらず、GCS の既定値です。
 
 ## インフラ構成 (CDKTF)
 
