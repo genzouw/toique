@@ -22,7 +22,7 @@ LINE の送信取り消しを記録した後、`inbound_messages` の本文の�
 
 - `BACKUP_DATABASE_URL` のロールには、`inbound_messages` の `SELECT` と `UPDATE`、`line_unsent_messages` の `SELECT` が必要です。
 - 消し直しに失敗した場合も、バックアップは取得してアップロードします。その後ジョブは非 0 で終了します。Cloud Run Jobs の再試行でジョブ全体がやり直されるため、同じ日のバックアップが複数できることがあります。
-- 消し直しより前に取得したバックアップに含まれる本文は、バックアップの保持期間（30 日）が過ぎるまで残ります。
+- 消し直しより前に取得したバックアップに含まれる本文は、取得から約 37 日残ります。ライフサイクルが 30 日で削除したファイルも、GCS の [soft delete](https://docs.cloud.google.com/storage/docs/soft-delete)（削除したファイルを一定期間は復元できる機能）により、さらに 7 日保持されるためです。soft delete の期間は `infra/main.ts` で指定しておらず、GCS の既定値です。
 
 ## インフラ構成 (CDKTF)
 
@@ -167,11 +167,11 @@ GitHub Actions の `db-backup-health-check.yml` が 1 日 1 回、`db-backup` �
 
 ## 月次リストアテスト
 
-バックアップの信頼性を担保するため、毎月 1 日に GCS から最新バックアップをダウンロードし、テスト用データベースへのリストアを自動検証しています。
+バックアップの信頼性を担保するため、毎月 2 日に GCS から最新バックアップをダウンロードし、テスト用データベースへのリストアを自動検証しています。
 
 ### 自動実行
 
-GitHub Actions の `restore-test.yml` ワークフローが毎月 1 日 午前 4 時 (JST) に自動実行されます。
+GitHub Actions の `restore-test.yml` ワークフローが毎月 2 日 午前 4 時 (JST) に自動実行されます。
 
 テスト内容:
 
