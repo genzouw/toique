@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// backup/backup.sh は pg_dump の前に、送信を取り消されたメッセージの本文を消し直す。
+// backup/backup.sh は pg_dump の前に、送信を取り消されたメッセージの本文とフォームの回答を消し直す。
 // 呼び出しを外す・順序を入れ替える・失敗を握りつぶすといった退行は、
 // 日次ジョブが成功して見えるため気づきにくい。
 // PATH の先頭に偽の psql / pg_dump / gcloud を置き、呼び出しの順序と終了コードを固定する。

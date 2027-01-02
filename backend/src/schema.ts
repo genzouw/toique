@@ -241,7 +241,7 @@ export function lineMessageIdExpr(rawEvent: AnyPgColumn) {
 }
 
 // LINE の unsend イベントで取り消されたメッセージ。
-// unsend が message より先に処理されても、後から届いた message の本文を消せるように記録する
+// unsend が message より先に、または並行して処理されても、message の側で本文とフォームの回答を消せるように記録する
 export const lineUnsentMessages = pgTable(
   'line_unsent_messages',
   {

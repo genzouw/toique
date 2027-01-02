@@ -42,8 +42,8 @@ TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 BACKUP_FILENAME="${POSTGRES_DB}_backup_${TIMESTAMP}.sql.gz"
 BACKUP_FILEPATH="/tmp/${BACKUP_FILENAME}"
 
-# 送信を取り消されたメッセージのうち、本文の消去に失敗して残ったものを消し直す。
-# 取り消された本文がダンプに入らないよう、pg_dump より前に実行する。
+# 送信を取り消されたメッセージの本文と、そこから保存したフォームの回答のうち、消去に失敗して残ったものを消し直す。
+# 取り消された内容がダンプに入らないよう、pg_dump より前に実行する。
 # 失敗してもバックアップは取得し、アップロードの後に非 0 で終了する。
 # 後の文の失敗で、先に済んだ消去まで巻き戻さないよう、--single-transaction を付けずに 1 文ずつコミットする。
 ERASE_FAILED=0

@@ -47,7 +47,7 @@ async function processEvents(
     // ただし、元の配信が処理中の場合と、webhook_event_id を持たない行に保存済みの場合を除く。
     // join など inbound_messages に保存しない種類は対象外。実際に出たら、この分岐を見直す。
     // unsend は例外で、再送も処理する。何度実行しても結果が変わらず、
-    // 読み飛ばすと取り消されたメッセージの本文が残るため。
+    // 読み飛ばすと取り消されたメッセージの本文と、そこから保存したフォームの回答が残るため。
     if (
       event.deliveryContext?.isRedelivery === true &&
       event.type !== 'unsend'
