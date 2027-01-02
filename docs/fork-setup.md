@@ -229,7 +229,9 @@ done
 5. Stripe ダッシュボードの [Settings > Billing > Customer portal](https://dashboard.stripe.com/settings/billing/portal) で、live mode のポータルの設定を保存する。ポータルの設定は live mode とテスト環境で別々に持つため、テスト環境で保存しただけでは本番の「サブスクリプション管理」が使えない（[Stripe のドキュメント](https://docs.stripe.com/customer-management/integrate-customer-portal)）。「顧客による決済手段の更新を許可」と「顧客による請求書と領収書の表示およびダウンロードを許可」は有効にしておく
 6. Stripe ダッシュボードの [Checkout と Payment Links の設定](https://dashboard.stripe.com/settings/checkout#subscriptions) で、顧客のサブスクリプションを 1 つに制限する設定を有効にし、転送先に自社サイトの `https://<フロントエンドのドメイン>/dashboard` を指定する（[Stripe のドキュメント](https://docs.stripe.com/payments/checkout/limit-subscriptions)）。二重契約はバックエンドが申し込みのたびに防ぐため、この設定はその備えである。テスト環境で動作を確かめてから、live mode で設定する
    - 同じ Stripe アカウントで別のサービスのサブスクリプションを売っている場合は有効にしない。Stripe のドキュメントに、対象の商品を限定する方法の記載が無い
-   - それでも二重契約ができると、バックエンドが `[stripe-webhook] duplicate subscription` をエラーログに残す（[通知の受け取り方](error-notification.md)）。Stripe で 2 つの契約を確かめ、ログの `previousSubscriptionId` の契約を解約し、必要なら返金する。`subscriptionId` の契約を解約すると、テナントは `free` に戻る
+   - それでも二重契約ができると、バックエンドが `[stripe-webhook] duplicate subscription` をエラーログに残す（[通知の受け取り方](error-notification.md)）。Stripe で 2 つの契約を確かめ、次のとおり片方を解約する
+     - 解約の前に、DB の `tenants.stripe_subscription_id` を確認する。原則として、保存されている契約を残し、もう片方を解約して、必要なら返金する。通知の後に完了イベントが再送されると保存先が入れ替わるため、ログの `previousSubscriptionId` が保存されていない方とは限らない
+     - 保存されている方を解約する場合（保存されていない方だけが `active` のときなど）は、解約の前に、`stripe_subscription_id` を残す契約の ID に、`plan` を `pro` に書き換える。先に解約すると、テナントは `free` に戻って契約の ID も消えるため、残す契約の `customer.subscription.updated` では `pro` に戻らない
      - 対応を終えたら、Error Reporting のグループを[解決済みにする](error-notification.md#通知が届いた後は対応を終えたグループを解決済みにする)。この対応はデプロイが要らない。グループはテナントをまたいで共通のため、未解決のままにすると次の二重契約が通知されない
      - `[stripe-webhook] duplicate subscription check failed` が通知されたら、ログの `previousSubscriptionId` の契約を Stripe で確かめる。Webhook は成功を返すため、再送による再確認は無い。契約が終了（`canceled` か `incomplete_expired`）していなければ、上と同じく対応する。確認を終えたら、こちらのグループも解決済みにする
 
