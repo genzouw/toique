@@ -59,9 +59,10 @@ test('toCsvValue normalizes unknown values to CsvExportableValue', () => {
   expect(toCsvValue(42)).toBe(42);
   expect(toCsvValue(true)).toBe(true);
   expect(toCsvValue(false)).toBe(false);
-  // null / undefined は undefined に正規化 (escapeCsv 側で空文字列扱い)
-  expect(toCsvValue(null)).toBeUndefined();
+  // 答えていない項目は undefined のまま (escapeCsv 側で空文字列扱い)
   expect(toCsvValue(undefined)).toBeUndefined();
+  // 送信が取り消された回答は、答えていない項目と区別する
+  expect(toCsvValue(null)).toBe('送信が取り消されました');
   // 想定外の object / array は JSON 文字列化してフォールバック
   expect(toCsvValue({ a: 1 })).toBe('{"a":1}');
   expect(toCsvValue([1, 2, 3])).toBe('[1,2,3]');
@@ -360,6 +361,34 @@ describe('submissions route', () => {
     expect(lines[1]).toBe('2026-04-17T10:00:00.000Z,new,watch,Omega,new,,,');
     // 古い回答は旧キーの値が出る (新しいキーの列は空)
     expect(lines[2]).toBe('2026-04-15T10:00:00.000Z,done,bag,,,,Hermes,"a,b"');
+  });
+
+  it('送信が取り消された回答は、一覧では null、CSV では答えていない項目と区別できる文言にする', async () => {
+    await db.insert(submissions).values({
+      tenantId,
+      formId,
+      lineUserId: lineUserRowId,
+      // note と orphan は答えていない
+      answers: { category: 'watch', brand: null },
+      status: 'new',
+      submittedAt: new Date('2026-04-17T10:00:00Z'),
+    });
+
+    const app = buildApp();
+    const list = await app.request('/api/v1/submissions');
+    expect(await list.json()).toMatchObject([
+      { answers: { category: 'watch', brand: null } },
+    ]);
+
+    const res = await app.request(
+      `/api/v1/submissions/export?formId=${formId}`,
+    );
+    const text = new TextDecoder('utf-8').decode(
+      new Uint8Array(await res.arrayBuffer()),
+    );
+    expect(text.split('\r\n')[1]).toBe(
+      '2026-04-17T10:00:00.000Z,new,watch,送信が取り消されました,,',
+    );
   });
 
   it('GET /export keeps the original columns when no answer has extra keys', async () => {

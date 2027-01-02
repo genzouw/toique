@@ -179,11 +179,17 @@ const CSV_ESCAPE_REPLACE = /"/g;
 // 受け取れるよう契約を明示する
 export type CsvExportableValue = string | number | boolean | null | undefined;
 
+// 送信が取り消された回答の表示。管理画面の frontend/src/components/UnsentNotice.tsx と同じ文言にする
+const UNSENT_ANSWER_TEXT = '送信が取り消されました';
+
 // answers は jsonb (unknown) のため、型アサーションではなく実行時の型ガードで
 // CsvExportableValue に正規化する。想定外の object / array は JSON 文字列化
 // してフォールバック (CSV 上で値が失われないようにする)。
+// null は、送信が取り消されて消した回答 (lib/line/event-handler.ts の eraseUnsentAnswers)。
+// 答えていない項目 (undefined) の空欄と区別できるように文言を出す。
 export function toCsvValue(value: unknown): CsvExportableValue {
-  if (value == null) return undefined;
+  if (value === undefined) return undefined;
+  if (value === null) return UNSENT_ANSWER_TEXT;
   if (
     typeof value === 'string' ||
     typeof value === 'number' ||

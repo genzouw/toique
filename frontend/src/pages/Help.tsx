@@ -430,6 +430,12 @@ graph TD
               <code className="text-xs">in_review</code> /{' '}
               <code className="text-xs">done</code>
             </li>
+            <li>
+              利用者が LINE
+              で自由入力の回答の送信を取り消すと、受付の完了後でもその項目の内容が消え、一覧と
+              CSV
+              に「送信が取り消されました」と表示されます。選択肢の回答は消えません
+            </li>
           </ul>
         </Section>
 

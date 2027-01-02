@@ -5,6 +5,7 @@ import { api, type InboundMessageListItem } from '../lib/api';
 import LoadingButton from '../components/LoadingButton';
 import EmptyState from '../components/EmptyState';
 import ErrorAlert from '../components/ErrorAlert';
+import UnsentNotice from '../components/UnsentNotice';
 
 export default function Messages() {
   const [items, setItems] = useState<InboundMessageListItem[]>([]);
@@ -103,7 +104,7 @@ const MessageRow = memo(function MessageRow({
       <td className="px-4 py-2 text-slate-700">{m.messageType ?? '—'}</td>
       <td className="px-4 py-2 text-slate-900">
         {m.unsentAt ? (
-          <span className="text-slate-400">送信が取り消されました</span>
+          <UnsentNotice />
         ) : (
           (m.text ?? <span className="text-slate-400">(テキストなし)</span>)
         )}

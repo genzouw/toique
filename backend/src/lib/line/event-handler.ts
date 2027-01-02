@@ -7,6 +7,7 @@ import {
   lineSessions,
   lineUnsentMessages,
   lineMessageIdExpr,
+  submissions,
 } from '../../schema.js';
 import { logger } from '../logger.js';
 import { replyMessage } from './client.js';
@@ -176,7 +177,7 @@ async function handleActiveSessionText(
   channel: Channel,
   lineUser: LineUser,
   active: ActiveSession,
-  text: string,
+  { id: messageId, text }: { id: string; text: string },
   replyToken: string,
 ): Promise<void> {
   // ユーザーからのキャンセル・中断の意図を最優先し、アクティブなセッションを破棄します。
@@ -199,7 +200,9 @@ async function handleActiveSessionText(
   const outcome = await advanceSession(lineUser, active.form, active.session, {
     kind: 'text',
     text,
+    messageId,
   });
+  await eraseAnswerUnsentWhileSaving(channel, lineUser, messageId);
   await replyIfAny(channel, replyToken, outcome.replyMessages);
 }
 
@@ -218,8 +221,10 @@ async function handleMessageEvent(
   // unsend が先に処理されていた場合は、ここで本文を消す（handleUnsendEvent のコメントを参照）。
   // 重複で保存しなかったときも消す。最初の受信が保存の直後に失敗していても、本文を残さないため。
   // isRedelivery の付いた message の再送は processEvents が読み飛ばすので、ここには来ない
-  await eraseUnsentMessage(channel.id, event.message.id);
+  const erased = await eraseUnsentMessage(channel.id, event.message.id);
   if (!recorded) return;
+  // 取り消されたテキストは、回答・キャンセル・トリガーのどれとしても扱わず、返信もしない
+  if (erased > 0) return;
   if (text === null || !lineUser) return;
 
   // 1. アクティブセッションがあれば advance
@@ -229,7 +234,7 @@ async function handleMessageEvent(
       channel,
       lineUser,
       active,
-      text,
+      { id: event.message.id, text },
       event.replyToken,
     );
     return;
@@ -323,15 +328,76 @@ async function eraseUnsentMessage(
 }
 
 /**
- * 送信の取り消しを記録してから、取り消されたメッセージの本文を消す。
+ * line_unsent_messages に取り消しが記録されたメッセージから保存した自由入力の回答を消す。
+ * 項目名は残して値を null にする。回答の値は文字列だけなので、null は取り消された回答を表す。
+ * 取り消しの記録が無い、またはその message.id から保存した回答が無いときは何もしない。
+ * 消し残しは backup/erase-unsent-messages.sql が消し直すため、消す条件と消した後の形を変えるときは両方を直す。
+ */
+async function eraseUnsentAnswers(
+  channelId: string,
+  lineUserRowId: string,
+  messageId: string,
+): Promise<void> {
+  const [unsent] = await db
+    .select({ messageId: lineUnsentMessages.messageId })
+    .from(lineUnsentMessages)
+    .where(
+      and(
+        eq(lineUnsentMessages.lineChannelId, channelId),
+        eq(lineUnsentMessages.messageId, messageId),
+      ),
+    )
+    .limit(1);
+  if (!unsent) return;
+
+  // line_sessions を先に、別々の文で消す。セッションを確定する処理（lib/forms/engine.ts の finalize）は、
+  // line_sessions の行をロックしてから回答を submissions に写す。先に line_sessions を更新すれば、
+  // そのコミットを待った後の文で submissions を引くので、写されたばかりの回答も見つかる
+  for (const table of [lineSessions, submissions]) {
+    const fields = sql`(select array_agg(key) from jsonb_each_text(${table.answerMessageIds}) where value = ${messageId})`;
+    await db
+      .update(table)
+      .set({
+        answers: sql`${table.answers} || (select jsonb_object_agg(field, null::text) from unnest(${fields}) as field)`,
+        answerMessageIds: sql`${table.answerMessageIds} - ${fields}`,
+      })
+      .where(
+        and(eq(table.lineUserId, lineUserRowId), sql`${fields} is not null`),
+      );
+  }
+}
+
+/**
+ * 回答を保存している間に unsend が処理されていた場合に、保存した回答を消す。
+ * unsend の側は、まだコミットされていない回答を見つけられない（handleUnsendEvent のコメントを参照）。
+ * 失敗しても回答は保存済みでステップも進んでいるため、返信は止めない。消し残しは日次の消し直しに任せる。
+ */
+async function eraseAnswerUnsentWhileSaving(
+  channel: Channel,
+  lineUser: LineUser,
+  messageId: string,
+): Promise<void> {
+  try {
+    await eraseUnsentAnswers(channel.id, lineUser.id, messageId);
+  } catch (err) {
+    logger.error('[line-webhook] failed to erase an unsent answer', {
+      operation: 'line-webhook/erase-unsent-answer',
+      err,
+    });
+  }
+}
+
+/**
+ * 送信の取り消しを記録してから、取り消されたメッセージの本文と、そこから保存したフォームの回答を消す。
  * message と unsend は別の Webhook リクエストで届き、処理の順序は保証されない。
- * そのため取り消しを line_unsent_messages に残し、message の側も INSERT の後でこの記録を引く。
+ * そのため取り消しを line_unsent_messages に残し、message の側も本文と回答を保存した後でこの記録を引く。
  * 両方が「書いてから読む」順になっているので、どちらの順で処理されても少なくとも一方が相手の書き込みを見つける。
- * 消去に失敗すると行に本文が残るが、一覧 API はこの記録を見て本文を返さない。
- * 残った本文は、日次のバックアップジョブがダンプの前に消し直す。
+ * 消去に失敗すると行に本文が残るが、受信メッセージの一覧 API はこの記録を見て本文を返さない。
+ * 残った本文と回答は、日次のバックアップジョブがダンプの前に消し直す。
  */
 async function handleUnsendEvent(
   channel: Channel,
+  lineUser: LineUser | null,
   event: LineUnsendEvent,
 ): Promise<void> {
   const messageId = event.unsend?.messageId;
@@ -360,6 +426,9 @@ async function handleUnsendEvent(
       messageId,
     });
   }
+
+  // 回答を保存するのは、利用者が分かる message だけ
+  if (lineUser) await eraseUnsentAnswers(channel.id, lineUser.id, messageId);
 }
 
 export async function handleLineEvent(
@@ -388,7 +457,7 @@ export async function handleLineEvent(
     case 'unfollow':
       return handleFollowStateEvent(channel, lineUser, event);
     case 'unsend':
-      return handleUnsendEvent(channel, event);
+      return handleUnsendEvent(channel, lineUser, event);
     default: {
       // LineWebhookEvent に型を足して case を書き忘れると、ここで型エラーになる。
       // 型に無いイベント（join など）が実際に届いたときは、例外にせず何もしない

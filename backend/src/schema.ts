@@ -292,6 +292,18 @@ export const forms = pgTable(
   ],
 );
 
+/**
+ * 自由入力の回答の項目名から、その回答を送った LINE の message.id への対応。送信が取り消されたときに、消す項目を引く。
+ * 選択肢の回答は、利用者の文章でなくフォーム定義の値なので入れない。取り消された項目は、answers の値を null にして対応から外す。
+ * この列を足す前に保存された回答の対応は無い。
+ */
+function answerMessageIdsColumn() {
+  return jsonb('answer_message_ids')
+    .$type<Record<string, string>>()
+    .notNull()
+    .default({});
+}
+
 export const lineSessions = pgTable(
   'line_sessions',
   {
@@ -303,7 +315,12 @@ export const lineSessions = pgTable(
       .notNull()
       .references(() => forms.id, { onDelete: 'cascade' }),
     currentStep: text('current_step').notNull(),
-    answers: jsonb('answers').notNull().default({}),
+    // $type は型の宣言だけ。書き込み元（lib/forms/engine.ts）がオブジェクトを保存する
+    answers: jsonb('answers')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    answerMessageIds: answerMessageIdsColumn(),
     status: text('status', { enum: LINE_SESSION_STATUSES })
       .notNull()
       .default('in_progress'),
@@ -333,6 +350,7 @@ export const submissions = pgTable(
       .references(() => lineUsers.id, { onDelete: 'cascade' }),
     // $type は型の宣言だけ。書き込み元（lib/forms/engine.ts）がオブジェクトを保存する
     answers: jsonb('answers').$type<Record<string, unknown>>().notNull(),
+    answerMessageIds: answerMessageIdsColumn(),
     status: text('status', { enum: SUBMISSION_STATUSES })
       .notNull()
       .default('new'),
@@ -348,6 +366,8 @@ export const submissions = pgTable(
     ),
     // Added composite index on formId and submittedAt to optimize fetching and CSV exporting of submissions for a specific form.
     index('submissions_form_id_submitted_at_idx').on(t.formId, t.submittedAt),
+    // unsend の利用者から、取り消された回答を含む行を引く
+    index('submissions_line_user_id_idx').on(t.lineUserId),
   ],
 );
 
